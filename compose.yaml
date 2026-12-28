@@ -6,7 +6,8 @@ services:
     environment:
       APP_PASSWORD: "${APP_PASSWORD:?APP_PASSWORD fehlt in .env}"
       TANKERKOENIG_API_KEY: "${TANKERKOENIG_API_KEY:-}"
-    networks: [caddy]
+    ports:
+      - "${PORT:-3000}:3000"
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -16,7 +17,3 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-networks:
-  caddy:
-    external: true
-    name: "${CADDY_NETWORK:?CADDY_NETWORK fehlt in .env}"

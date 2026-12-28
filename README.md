@@ -22,28 +22,24 @@ Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie
 
 ## Mit Docker hinter Caddy
 
-Für den Zugriff von unterwegs läuft die App als Container im selben Docker-Netzwerk wie ein vorhandener Caddy-Container. Sie veröffentlicht selbst keinen Port.
+Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf einem anderen Rechner oder in einem anderen Container leitet an sie weiter.
 
-1. Netzwerk des Caddy-Containers nachsehen:
-
-   ```bash
-   docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Networks}}'
-   ```
-
-2. `.env.example` nach `.env` kopieren und `APP_PASSWORD`, `CADDY_NETWORK` und den API-Schlüssel eintragen.
-3. Container starten:
+1. `.env.example` nach `.env` kopieren und `APP_PASSWORD` und den API-Schlüssel eintragen. Ist Port 3000 schon belegt, auch `PORT` ändern.
+2. Container starten:
 
    ```bash
    docker compose up -d --build
    ```
 
-4. Diesen Block in die Caddyfile aufnehmen und Caddy neu laden:
+3. Diesen Block mit der IP-Adresse des Docker-Rechners in die Caddyfile aufnehmen und Caddy neu laden:
 
    ```caddyfile
    schluckspecht.example.org {
-       reverse_proxy schluckspecht:3000
+       reverse_proxy 192.168.1.10:3000
    }
    ```
+
+Der Port ist damit im Heimnetz offen, aber durch die Anmeldung geschützt. Im Router gehören nur die Ports 80 und 443 von Caddy freigegeben, nicht dieser.
 
 Aktualisieren:
 
