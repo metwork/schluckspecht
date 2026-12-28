@@ -1,0 +1,22 @@
+services:
+  schluckspecht:
+    build: .
+    container_name: schluckspecht
+    restart: unless-stopped
+    environment:
+      APP_PASSWORD: "${APP_PASSWORD:?APP_PASSWORD fehlt in .env}"
+      TANKERKOENIG_API_KEY: "${TANKERKOENIG_API_KEY:-}"
+    networks: [caddy]
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+networks:
+  caddy:
+    external: true
+    name: "${CADDY_NETWORK:?CADDY_NETWORK fehlt in .env}"

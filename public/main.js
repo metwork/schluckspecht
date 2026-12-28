@@ -61,6 +61,7 @@ async function api(path, params) {
   } catch {
     throw new Error('Keine Verbindung zum Server der App.');
   }
+  if (response.status === 401) location.assign('/login');
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error ?? 'Die Anfrage ist fehlgeschlagen.');
   return body;

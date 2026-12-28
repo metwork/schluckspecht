@@ -9,10 +9,10 @@ async function start(t, options) {
   const server = createApp(options);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  return async (path) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+  return async (path, init) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { redirect: 'manual', ...init });
     const text = await response.text();
-    return { status: response.status, text, json: () => JSON.parse(text) };
+    return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
   };
 }
 
@@ -120,4 +120,54 @@ test('Ortssuche liefert Name und Koordinaten', async (t) => {
   const api = upstream(() => Response.json([{ display_name: 'Fürth, Bayern', lat: '49.47', lon: '10.99' }]));
   const get = await start(t, { fetch: api.fetch });
   assert.deepEqual((await get('/api/places?q=F%C3%BCrth')).json().places, [{ name: 'Fürth, Bayern', lat: 49.47, lng: 10.99 }]);
+});
+
+const PASSWORD = 'ein langes Passwort';
+const signIn = (get, password, headers) =>
+  get('/login', { method: 'POST', body: new URLSearchParams({ password }), headers });
+
+test('mit Passwort ist ohne Anmeldung nichts abrufbar', async (t) => {
+  const get = await start(t, { password: PASSWORD });
+  for (const path of [LIST, '/api/prices?ids=a', '/api/places?q=Berlin', '/%61pi/stations?lat=49&lng=11&radius=5']) {
+    assert.equal((await get(path)).status, 401, path);
+  }
+  assert.equal((await get('/')).headers.get('location'), '/login');
+  assert.equal((await get('/login')).status, 200);
+  assert.equal((await get('/manifest.webmanifest')).status, 200);
+});
+
+test('Anmeldung gilt 30 Tage, auch nach einem Neustart, aber nicht mit neuem Passwort', async (t) => {
+  let time = Date.now();
+  const now = () => time;
+  const get = await start(t, { password: PASSWORD, now });
+  const response = await signIn(get, PASSWORD, { 'X-Forwarded-Proto': 'https' });
+  assert.equal(response.status, 303);
+  const setCookie = response.headers.get('set-cookie');
+  assert.match(setCookie, /HttpOnly; SameSite=Lax; Max-Age=2592000; Secure/);
+  const cookie = setCookie.split(';')[0];
+  const init = { headers: { cookie } };
+  assert.equal((await get(LIST, init)).status, 200);
+
+  const restarted = await start(t, { password: PASSWORD, now });
+  assert.equal((await restarted(LIST, init)).status, 200);
+  const changed = await start(t, { password: 'ein anderes Passwort', now });
+  assert.equal((await changed(LIST, init)).status, 401);
+
+  const later = cookie.replace(/=\d+/, `=${time + 1e12}`);
+  assert.equal((await get(LIST, { headers: { cookie: later } })).status, 401);
+  time += 30 * 24 * 60 * 60_000;
+  assert.equal((await get(LIST, init)).status, 401);
+});
+
+test('Fehlversuche werden gebremst', async (t) => {
+  let time = 0;
+  const get = await start(t, { password: PASSWORD, now: () => time });
+  for (let i = 0; i < 5; i++) assert.equal((await signIn(get, 'falsch')).status, 403);
+  assert.equal((await signIn(get, PASSWORD)).status, 429);
+  time = 1000;
+  assert.equal((await signIn(get, PASSWORD)).status, 303);
+});
+
+test('zu kurze Passwörter werden abgelehnt', () => {
+  assert.throws(() => createApp({ password: 'kurz' }), /mindestens 12 Zeichen/);
 });
