@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tanken</title>
+  <meta name="theme-color" content="#14304a">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/vendor/leaflet.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body data-view="list">
+  <header>
+    <form id="search" role="search">
+      <input id="query" type="search" placeholder="Ort oder PLZ" aria-label="Ort oder Postleitzahl" autocomplete="off" enterkeyhint="search">
+      <button type="submit">Suchen</button>
+      <button type="button" id="locate">Mein Standort</button>
+    </form>
+    <ul id="places" hidden></ul>
+    <div class="filters">
+      <fieldset id="fuel">
+        <legend class="sr">Kraftstoff</legend>
+        <label><input type="radio" name="fuel" value="e5"><span>Super E5</span></label>
+        <label><input type="radio" name="fuel" value="e10"><span>Super E10</span></label>
+        <label><input type="radio" name="fuel" value="diesel"><span>Diesel</span></label>
+      </fieldset>
+      <label class="select">Umkreis
+        <select id="radius">
+          <option value="2">2 km</option>
+          <option value="5">5 km</option>
+          <option value="10">10 km</option>
+          <option value="15">15 km</option>
+          <option value="25">25 km</option>
+        </select>
+      </label>
+      <label class="select">Sortieren
+        <select id="sort">
+          <option value="price">Preis</option>
+          <option value="distance">Entfernung</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <p id="demo" class="notice" hidden>Beispieldaten: Diese Tankstellen und Preise sind erfunden. Für echte Preise den API-Schlüssel in <code>.env</code> eintragen.</p>
+  <p id="message" class="notice error" role="alert" hidden></p>
+
+  <main>
+    <section id="results" aria-label="Tankstellen">
+      <div class="summary">
+        <h1 id="heading"></h1>
+        <p id="status" aria-live="polite"></p>
+        <button type="button" id="refresh">Aktualisieren</button>
+      </div>
+      <ol id="stations"></ol>
+    </section>
+    <section id="map" aria-label="Karte"></section>
+  </main>
+
+  <nav aria-label="Ansicht">
+    <button type="button" data-view="list">Liste</button>
+    <button type="button" data-view="map">Karte</button>
+    <button type="button" data-view="favorites">Favoriten</button>
+  </nav>
+
+  <footer>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC BY 4.0. Alle Angaben ohne Gewähr.</footer>
+
+  <script src="/vendor/leaflet.js"></script>
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
