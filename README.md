@@ -58,7 +58,8 @@ docker compose up -d --build
 ## Gut zu wissen
 
 - Gleiche Abfragen gehen höchstens alle 5 Minuten an Tankerkönig, dazwischen kommt die Antwort aus dem Zwischenspeicher.
-- Langes Drücken (oder Rechtsklick) auf die Karte sucht rund um diesen Punkt.
+- Ort und Umkreis ändert ein Tipp auf den Ortsnamen. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
+- Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.
 - Favoriten und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.
 - Tests: `npm test`
 
@@ -67,3 +68,4 @@ docker compose up -d --build
 - Preise: [Tankerkönig](https://creativecommons.tankerkoenig.de) / MTS-K
 - Karte und Ortssuche: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende
 - Kartenanzeige: [Leaflet](https://leafletjs.com) (liegt in `public/vendor`)
+- Namen und Logos der Tankstellen gehören ihren jeweiligen Inhabern.

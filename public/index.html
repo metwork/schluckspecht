@@ -4,68 +4,121 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Schluckspecht</title>
-  <meta name="theme-color" content="#14304a">
+  <meta name="description" content="Spritpreise in der Umgebung">
+  <meta name="theme-color" content="#0b3a48" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c1e20" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Schluckspecht">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="stylesheet" href="/vendor/leaflet.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body data-view="list">
+  <svg width="0" height="0" class="symbols" aria-hidden="true">
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 5h1M3 12h1M3 19h1M9 5h12M9 12h12M9 19h12"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3 6.500v13.500l6-2.500 6 2.500 6-2.500V4l-6 2.500zM9 4v13.500M15 6.500V20"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.500 2.650 5.400 5.950.850-4.300 4.200 1 5.900-5.300-2.800-5.300 2.800 1-5.900-4.300-4.200 5.950-.850z"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><path d="M12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M18.500 12a6.500 6.500 0 1 1-13 0 6.500 6.500 0 1 1 13 0M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10.500a6.500 6.500 0 1 1-13 0 6.500 6.500 0 1 1 13 0M15.300 15.300l5.200 5.200"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5M20 10a8.200 8.200 0 0 0-15-2M4 14a8.200 8.200 0 0 0 15 2"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><path d="M20.500 3.500 3.500 10.500l7 3 3 7z"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21c-4.500-4.800-7-8.200-7-11.500a7 7 0 0 1 14 0c0 3.300-2.500 6.700-7 11.500zM14.500 9.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 1 1 5 0"/></symbol>
+  </svg>
+
   <header>
-    <form id="search" role="search">
-      <input id="query" type="search" placeholder="Ort oder PLZ" aria-label="Ort oder Postleitzahl" autocomplete="off" enterkeyhint="search">
-      <button type="submit">Suchen</button>
-      <button type="button" id="locate">Mein Standort</button>
-    </form>
-    <ul id="places" hidden></ul>
-    <div class="filters">
-      <fieldset id="fuel">
-        <legend class="sr">Kraftstoff</legend>
-        <label><input type="radio" name="fuel" value="e5"><span>Super E5</span></label>
-        <label><input type="radio" name="fuel" value="e10"><span>Super E10</span></label>
-        <label><input type="radio" name="fuel" value="diesel"><span>Diesel</span></label>
-      </fieldset>
-      <label class="select">Umkreis
-        <select id="radius">
-          <option value="2">2 km</option>
-          <option value="5">5 km</option>
-          <option value="10">10 km</option>
-          <option value="15">15 km</option>
-          <option value="25">25 km</option>
-        </select>
-      </label>
-      <label class="select">Sortieren
-        <select id="sort">
-          <option value="price">Preis</option>
-          <option value="distance">Entfernung</option>
-        </select>
-      </label>
+    <div class="wrap">
+      <div class="brand"><img src="/icon-192.png" width="40" height="40" alt="">Schluckspecht</div>
+      <nav aria-label="Ansicht">
+        <button type="button" data-view="list"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Umgebung</button>
+        <button type="button" data-view="map"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg>Karte</button>
+        <button type="button" data-view="favorites"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Favoriten</button>
+      </nav>
+      <div class="tools">
+        <button type="button" class="tool" id="locate" aria-label="Mein Standort" title="Mein Standort"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg></button>
+        <button type="button" class="tool" id="open-search" aria-label="Ort suchen" title="Ort suchen"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+      </div>
     </div>
   </header>
 
-  <p id="demo" class="notice" hidden>Beispieldaten: Diese Tankstellen und Preise sind erfunden. Für echte Preise den API-Schlüssel in <code>.env</code> eintragen.</p>
-  <p id="message" class="notice error" role="alert" hidden></p>
-
-  <main>
-    <section id="results" aria-label="Tankstellen">
-      <div class="summary">
-        <h1 id="heading"></h1>
-        <p id="status" aria-live="polite"></p>
-        <button type="button" id="refresh">Aktualisieren</button>
+  <main class="wrap">
+    <div class="column">
+      <div class="head">
+        <div>
+          <h1 id="title"></h1>
+          <p id="status" aria-live="polite"></p>
+        </div>
+        <button type="button" class="round" id="refresh" aria-label="Preise aktualisieren" title="Preise aktualisieren"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
       </div>
-      <ol id="stations"></ol>
+
+      <p id="demo" class="note" hidden>Erfundene Beispieldaten. Für echte Preise fehlt noch der Tankerkönig-Schlüssel.</p>
+
+      <fieldset class="segments" id="fuel">
+        <legend class="sr">Kraftstoff</legend>
+        <label><input type="radio" name="fuel" value="e5">Super E5</label>
+        <label><input type="radio" name="fuel" value="e10">Super E10</label>
+        <label><input type="radio" name="fuel" value="diesel">Diesel</label>
+      </fieldset>
+
+      <section id="hero" aria-labelledby="hero-title">
+        <svg class="bird" viewBox="100 40 412 472" preserveAspectRatio="xMaxYMax meet" aria-hidden="true"><use href="/icon.svg#bird"/></svg>
+        <h2 id="hero-title"></h2>
+        <div id="hero-body"></div>
+      </section>
+
+      <section id="others" class="card" aria-labelledby="others-title">
+        <div class="card-head">
+          <h2 id="others-title"></h2>
+          <fieldset class="segments small" id="sort">
+            <legend class="sr">Sortieren nach</legend>
+            <label><input type="radio" name="sort" value="price">Preis</label>
+            <label><input type="radio" name="sort" value="distance">Entfernung</label>
+          </fieldset>
+        </div>
+        <ol id="stations"></ol>
+      </section>
+
+      <footer>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0. Alle Angaben ohne Gewähr.</footer>
+    </div>
+
+    <section class="map-area" aria-label="Karte">
+      <div id="map"></div>
+      <button type="button" id="search-here" hidden><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>Hier suchen</button>
+      <div id="map-card" class="card" hidden></div>
     </section>
-    <section id="map" aria-label="Karte"></section>
   </main>
 
-  <nav aria-label="Ansicht">
-    <button type="button" data-view="list">Liste</button>
-    <button type="button" data-view="map">Karte</button>
-    <button type="button" data-view="favorites">Favoriten</button>
-  </nav>
+  <dialog id="place-dialog" aria-labelledby="place-title">
+    <div class="dialog-head">
+      <h2 id="place-title" tabindex="-1">Wo willst du tanken?</h2>
+      <button type="button" class="close" id="close-place" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <form id="search">
+      <input id="query" type="search" placeholder="Ort, Straße oder PLZ" aria-label="Ort, Straße oder Postleitzahl" autocomplete="off" enterkeyhint="search">
+      <button type="submit" class="primary">Suchen</button>
+    </form>
+    <p id="search-message" role="alert"></p>
+    <div class="choices">
+      <ul id="places"></ul>
+      <button type="button" id="locate-here"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Mein Standort</button>
+    </div>
+    <h3 id="radius-title">Umkreis</h3>
+    <fieldset class="segments" id="radius" aria-labelledby="radius-title">
+      <label><input type="radio" name="radius" value="2">2 km</label>
+      <label><input type="radio" name="radius" value="5">5 km</label>
+      <label><input type="radio" name="radius" value="10">10 km</label>
+      <label><input type="radio" name="radius" value="15">15 km</label>
+      <label><input type="radio" name="radius" value="25">25 km</label>
+    </fieldset>
+  </dialog>
 
-  <footer>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC BY 4.0. Alle Angaben ohne Gewähr.</footer>
+  <dialog id="station-dialog" aria-label="Tankstelle"></dialog>
+
+  <div id="toast" role="status"></div>
 
   <script src="/vendor/leaflet.js"></script>
   <script type="module" src="/main.js"></script>

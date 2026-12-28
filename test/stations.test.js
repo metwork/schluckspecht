@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { test } from 'node:test';
+import { brandOf, cents, cityOf, comparePrices, sortStations, streetOf, tidy } from '../public/stations.js';
+
+const station = (id, e5, distance, isOpen = true) => ({ id, e5, distance, isOpen });
+const ids = (stations) => stations.map((s) => s.id).join(' ');
+
+test('Preisvergleich zählt nur geöffnete Tankstellen mit Preis', () => {
+  const stations = [
+    station('weit', 1.749, 8),
+    station('nah', 1.749, 2),
+    station('mittel', 1.799, 1),
+    station('teuer', 1.859, 1),
+    station('zu', 1.609, 1, false),
+    station('ohne', null, 1),
+  ];
+  const { best, average, level } = comparePrices(stations, 'e5');
+  assert.equal(best.id, 'nah');
+  assert.equal(average.toFixed(3), '1.789');
+  assert.deepEqual(stations.map(level), ['cheap', 'cheap', '', 'dear', '', '']);
+});
+
+test('ein Cent mehr macht noch keine teure Tankstelle', () => {
+  const stations = [station('a', 1.749, 1), station('b', 1.759, 1)];
+  assert.deepEqual(stations.map(comparePrices(stations, 'e5').level), ['cheap', 'cheap']);
+});
+
+test('ohne geöffnete Tankstelle gibt es keine günstigste', () => {
+  assert.equal(comparePrices([station('zu', 1.7, 1, false)], 'e5').best, null);
+  assert.equal(comparePrices([], 'e5').best, null);
+});
+
+test('Sortierung: nach Preis stehen geschlossene hinten, nach Entfernung nicht', () => {
+  const stations = [station('zu', 1.6, 1, false), station('ohne', null, 2), station('b', 1.8, 3), station('a', 1.7, 4)];
+  assert.equal(ids(sortStations(stations, 'e5', 'price')), 'a b ohne zu');
+  assert.equal(ids(sortStations(stations, 'e5', 'distance')), 'zu ohne b a');
+});
+
+test('bekannte Marken haben ein Logo, das es auch gibt', () => {
+  const names = {
+    ARAL: 'Aral', 'Shell Express': 'Shell', ESSO: 'Esso', JET: 'JET', Avia: 'AVIA', AGIP: 'Agip Eni', ENI: 'Agip Eni', OMV: 'OMV',
+    ORLEN: 'ORLEN', STAR: 'star', Hem: 'HEM', Westfalen: 'Westfalen', TotalEnergies: 'TotalEnergies', TOTAL: 'TotalEnergies',
+    Tamoil: 'Tamoil', Kaufland: 'Kaufland', GLOBUS: 'Globus', 'V-Markt': 'V-Markt', Edeka: 'EDEKA',
+  };
+  for (const [brand, name] of Object.entries(names)) {
+    const found = brandOf({ brand });
+    assert.equal(found.name, name);
+    assert.ok(existsSync(new URL(`../public${found.logo}`, import.meta.url)), brand);
+  }
+});
+
+test('andere Tankstellen bekommen Name und Kürzel', () => {
+  assert.deepEqual(brandOf({ brand: 'bft', name: 'bft Huber' }), { name: 'bft', initials: 'BFT' });
+  assert.deepEqual(brandOf({ brand: 'Raiffeisen' }), { name: 'Raiffeisen', initials: 'RA' });
+  assert.deepEqual(brandOf({ brand: 'Freie Tankstelle', name: 'TANKHOF MÜLLER' }), { name: 'Tankhof Müller', initials: 'TM' });
+  assert.deepEqual(brandOf({ brand: '', name: '' }), { name: 'Tankstelle', initials: 'TA' });
+  // "Jettingen" ist nicht JET, "Startank" nicht star.
+  assert.equal(brandOf({ brand: 'Startank' }).logo, undefined);
+  assert.equal(brandOf({ brand: '', name: 'Tankstelle Jettingen' }).logo, undefined);
+});
+
+test('groß geschriebene Adressen werden lesbar', () => {
+  assert.equal(tidy('ÄUßERE BAYREUTHER STR.'), 'Äußere Bayreuther Str.');
+  assert.equal(tidy('ROTHENBURG  OB DER TAUBER'), 'Rothenburg ob der Tauber');
+  assert.equal(tidy('B 8'), 'B 8');
+  assert.equal(tidy(null), '');
+  assert.equal(streetOf({ street: 'AM STADTPARK', houseNumber: ' 12 ' }), 'Am Stadtpark 12');
+  assert.equal(streetOf({ street: '', houseNumber: null }), '');
+  assert.equal(cityOf({ postCode: 1067, place: 'DRESDEN' }), '01067 Dresden');
+  assert.equal(cityOf({ postCode: null, place: 'Beispielort' }), 'Beispielort');
+});
+
+test('Preisunterschiede in Cent', () => {
+  assert.equal(cents(1.759 - 1.749), '1 ct');
+  assert.equal(cents(0.005), '0,5 ct');
+});

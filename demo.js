@@ -1,10 +1,10 @@
 // Erfundene Tankstellen, solange kein API-Schlüssel gesetzt ist.
 // Jede Rasterzelle ergibt immer dieselbe Tankstelle, damit auch die
 // Preisabfrage für Favoriten ohne Speicher funktioniert.
-import { distanceKm } from './geo.js';
+import { distanceKm } from './public/stations.js';
 
 const CELL = 0.02;
-const NAMES = ['Nord', 'Süd', 'Am Ring', 'Am Park', 'Bahnhof', 'Westtor', 'Osttor', 'Am Kanal'];
+const BRANDS = ['Zapfhahn', 'Literweise', 'Tropfen', 'Kanister', 'Reserve', 'Volle Pulle'];
 
 function random(row, col, salt) {
   const x = Math.sin(row * 127.1 + col * 311.7 + salt * 74.7) * 43758.5453;
@@ -16,10 +16,11 @@ function stationAt(row, col) {
   if (r(1) < 0.35) return null;
   const e5 = 1.739 + Math.floor(r(2) * 16) / 100;
   const price = (value) => Number(value.toFixed(3));
+  const brand = BRANDS[Math.floor(r(3) * BRANDS.length)];
   return {
     id: `demo_${row}_${col}`,
-    name: `Demo-Tankstelle ${NAMES[Math.floor(r(3) * NAMES.length)]}`,
-    brand: 'Demo',
+    name: brand,
+    brand,
     street: 'Beispielstraße',
     houseNumber: String(1 + Math.floor(r(4) * 120)),
     postCode: null,
@@ -40,7 +41,7 @@ export function demoStations(lat, lng, radius) {
   for (let row = Math.floor((lat - dLat) / CELL); row <= (lat + dLat) / CELL; row++) {
     for (let col = Math.floor((lng - dLng) / CELL); col <= (lng + dLng) / CELL; col++) {
       const station = stationAt(row, col);
-      if (station && distanceKm(lat, lng, station.lat, station.lng) <= radius) stations.push(station);
+      if (station && distanceKm({ lat, lng }, station) <= radius) stations.push(station);
     }
   }
   return stations;

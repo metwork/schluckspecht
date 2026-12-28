@@ -1,7 +1,13 @@
-const $ = (id) => document.getElementById(id);
-const FUEL = { e5: 'Super E5', e10: 'Super E10', diesel: 'Diesel' };
+import { $, el, icon } from './dom.js';
+import { createMap } from './map.js';
+import { comparePrices, distanceKm, FUELS, sortStations } from './stations.js';
+import { bestStation, details, notice, row } from './views.js';
+
 const MAX_AGE = 5 * 60_000;
 const MAX_FAVORITES = 50;
+const RADII = [2, 5, 10, 15, 25];
+// Ab dieser Breite steht die Karte neben der Liste, siehe style.css.
+const wide = matchMedia('(min-width: 921px)');
 
 function load(key, fallback) {
   try {
@@ -19,328 +25,356 @@ function save(key, value) {
 }
 
 const settings = {
-  fuel: 'e5', radius: 10, sort: 'price',
+  fuel: 'e5',
+  radius: 10,
+  sort: 'price',
   place: { name: 'Nürnberg', lat: 49.4521, lng: 11.0767 },
   ...load('settings', {}),
 };
 let favorites = load('favorites', []);
-let view = 'list';
-let data = { list: null, favorites: null };
-let activeId = null;
+
+let view = 'list'; // oder 'map' (nur auf dem Handy) oder 'favorites'
+const data = { list: null, favorites: null };
+const scroll = { list: 0, favorites: 0 };
+let error = null;
 let requestId = 0;
-let mapFrame = '';
+// Die Tankstelle auf der Karte, 'auto' steht für die günstigste.
+let selected = 'auto';
+// Die Tankstelle im Fenster, nur auf dem Handy
+let opened = null;
 
-// ---------- Hilfen ----------
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
+const source = () => (view === 'favorites' ? 'favorites' : 'list');
+const isFavorite = (s) => favorites.some((f) => f.id === s.id);
+const stations = () => (data[source()]?.stations ?? []).map((s) => ({ ...s, distance: distanceKm(settings.place, s) }));
+
+// ---------- Darstellung ----------
+function renderHead(result) {
+  $('title').replaceChildren(
+    view === 'favorites'
+      ? 'Favoriten'
+      : el('button', { type: 'button', 'aria-haspopup': 'dialog', onclick: openPlaceDialog }, el('span', {}, settings.place.name), icon('down')),
+  );
+  const parts = view === 'favorites' ? [] : [`${settings.radius} km Umkreis`];
+  if (result) {
+    const time = new Date(result.time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    parts.push(result.stale ? `veraltet, von ${time} Uhr` : `Stand ${time} Uhr`);
+  }
+  $('status').textContent = parts.join(' · ');
+  $('status').classList.toggle('stale', Boolean(result?.stale));
+  $('demo').hidden = !result?.demo;
 }
 
-// 1.739 -> "1,73" mit hochgestellter 9, wie an der Tankstelle.
-function priceNode(value) {
-  if (value == null) return el('div', 'price none', 'kein Preis');
-  const text = value.toFixed(3).replace('.', ',');
-  const node = el('div', 'price', text.slice(0, -1));
-  node.append(el('sup', '', text.slice(-1)));
-  return node;
+function heroContent(all, { best, average }) {
+  const fuel = FUELS[settings.fuel];
+  if (best) {
+    return [
+      view === 'favorites' ? 'Dein günstigster Favorit' : `${fuel} am günstigsten`,
+      bestStation(best, { fuel: settings.fuel, average, onOpen: () => open(best) }),
+    ];
+  }
+  if (error) return ['Das hat nicht geklappt', notice(error, 'Erneut versuchen', refresh)];
+  if (!data[source()]) return ['Preise werden geladen …', []];
+  if (all.length) return ['Gerade kein Preis', notice(`Keine geöffnete Tankstelle meldet einen Preis für ${fuel}.`)];
+  if (view === 'favorites') {
+    return ['Noch keine Favoriten', notice('Öffne eine Tankstelle und tippe auf „Merken“.', 'Tankstellen zeigen', () => setView('list'))];
+  }
+  const larger = RADII.find((radius) => radius > settings.radius);
+  return [
+    'Weit und breit nichts',
+    notice(`Im Umkreis von ${settings.radius} km gibt es keine Tankstelle.`, larger && `Bis ${larger} km suchen`, () => setRadius(larger)),
+  ];
 }
 
-function distanceKm(a, b) {
-  const rad = Math.PI / 180;
-  const h = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
+function render() {
+  const all = stations();
+  const compared = comparePrices(all, settings.fuel);
+  const { best, level } = compared;
+  const others = sortStations(all.filter((s) => s !== best), settings.fuel, settings.sort);
+
+  document.body.dataset.view = view;
+  for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-current', String(button.dataset.view === view));
+  renderHead(data[source()]);
+
+  const [title, content] = heroContent(all, compared);
+  $('hero').classList.toggle('notice', !best);
+  $('hero-title').textContent = title;
+  $('hero-body').replaceChildren(...content);
+
+  $('others').hidden = !others.length;
+  $('others-title').textContent = best ? `${others.length} weitere` : 'Alle Tankstellen';
+  $('sort').hidden = others.length < 2;
+  $('stations').replaceChildren(...others.map((s) => el('li', {}, stationRow(s, compared))));
+
+  map.show({
+    // Was vorn steht, behält bei Platzmangel sein Preisschild.
+    stations: sortStations(all, settings.fuel, 'price'),
+    place: settings.place,
+    radius: settings.radius,
+    whole: view === 'favorites',
+    fuel: settings.fuel,
+    level: (s) => (s === best ? 'top' : level(s)),
+  });
+  renderSelection();
 }
 
+const stationRow = (s, { best, level }) =>
+  row(s, { fuel: settings.fuel, best, level, favorite: view !== 'favorites' && isFavorite(s), onOpen: () => open(s) });
+
+const stationDetails = (s, onClose) =>
+  details(s, { fuel: settings.fuel, favorite: isFavorite(s), onFavorite: () => toggleFavorite(s), onClose });
+
+// Die Tankstelle auf der Karte und das Fenster auf dem Handy
+function renderSelection(reveal = false) {
+  const all = stations();
+  const compared = comparePrices(all, settings.fuel);
+  // Aus den Favoriten entfernte Tankstellen fehlen in der Liste, bleiben aber offen.
+  const current = (s) => s && (all.find((x) => x.id === s.id) ?? s);
+
+  const automatic = selected === 'auto';
+  const s = automatic ? compared.best : current(selected);
+  map.select(s?.id ?? null, { reveal });
+  // Neben der Liste steht die günstigste schon groß.
+  $('map-card').hidden = !s || (automatic && wide.matches);
+  if (s) $('map-card').replaceChildren(...(wide.matches ? stationDetails(s, () => select(null)) : [stationRow(s, compared)]));
+  for (const button of $('stations').querySelectorAll('.row')) button.classList.toggle('active', !automatic && button.dataset.id === s?.id);
+
+  if (opened) $('station-dialog').replaceChildren(...stationDetails(current(opened), () => $('station-dialog').close()));
+}
+
+// ---------- Auswahl und Fenster ----------
+function select(station) {
+  selected = station;
+  renderSelection(true);
+}
+
+function open(station) {
+  if (wide.matches) return select(station);
+  opened = station;
+  renderSelection();
+  $('station-dialog').showModal();
+  $('station-dialog').querySelector('h2').focus();
+}
+
+function openPlaceDialog() {
+  $('search-message').textContent = '';
+  $('place-dialog').showModal();
+  // Auf dem Handy würde die Tastatur sonst gleich den Umkreis verdecken.
+  $(wide.matches ? 'query' : 'place-title').focus();
+}
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 7000);
+}
+
+const map = createMap($('map'), {
+  onSelect: (id) => select(stations().find((s) => s.id === id)),
+  onMove(center) {
+    $('search-here').hidden = view === 'favorites' || distanceKm(center, settings.place) < settings.radius / 2;
+    $('search-here').onclick = () => setPlace({ name: 'Kartenausschnitt', ...center });
+  },
+});
+
+// ---------- Daten ----------
 async function api(path, params) {
   let response;
   try {
     response = await fetch(`/api/${path}?${new URLSearchParams(params)}`);
   } catch {
-    throw new Error('Keine Verbindung zum Server der App.');
+    throw new Error('Keine Verbindung. Prüfe dein Internet und versuch es noch einmal.');
   }
-  if (response.status === 401) location.assign('/login');
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error ?? 'Die Anfrage ist fehlgeschlagen.');
+  if (!response.ok) throw new Error(body.error ?? 'Die Preise ließen sich nicht laden.');
   return body;
 }
 
-function showMessage(text) {
-  $('message').textContent = text ?? '';
-  $('message').hidden = !text;
-}
-
-// ---------- Karte ----------
-const map = L.map('map').setView([settings.place.lat, settings.place.lng], 12);
-map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende',
-}).addTo(map);
-const markers = L.layerGroup().addTo(map);
-const home = L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 3, fillColor: '#175a94', fillOpacity: 1 }).addTo(map);
-new ResizeObserver(() => { map.invalidateSize(); fitMap(); }).observe($('map'));
-
-map.on('contextmenu', (event) => {
-  const { lat, lng } = event.latlng.wrap();
-  setPlace({ name: 'Punkt auf der Karte', lat, lng });
-});
-
-function fitMap() {
-  const stations = view === 'favorites' ? current() : [];
-  const frame = JSON.stringify([view === 'favorites', settings.place, settings.radius, stations.map((s) => s.id)]);
-  if (frame === mapFrame || !$('map').clientWidth) return;
-  mapFrame = frame;
-  map.invalidateSize({ animate: false }); // war auf dem Handy bis eben ausgeblendet
-  const bounds = stations.length
-    ? L.latLngBounds(stations.map((s) => [s.lat, s.lng]))
-    : L.latLng(settings.place.lat, settings.place.lng).toBounds(settings.radius * 2000);
-  map.fitBounds(bounds, { maxZoom: 14, padding: stations.length ? [40, 40] : [0, 0], animate: false });
-}
-
-// ---------- Darstellung ----------
-function current() {
-  const result = data[view === 'favorites' ? 'favorites' : 'list'];
-  if (!result) return [];
-  const fuel = settings.fuel;
-  const byDistance = (a, b) => a.distance - b.distance;
-  const byPrice = (a, b) => (a[fuel] ?? Infinity) - (b[fuel] ?? Infinity) || byDistance(a, b);
-  return result.stations
-    .map((s) => ({ ...s, distance: distanceKm(settings.place, s) }))
-    .sort((a, b) =>
-      settings.sort === 'distance' ? byDistance(a, b) : b.isOpen - a.isOpen || (a[fuel] == null) - (b[fuel] == null) || byPrice(a, b));
-}
-
-// Günstiges und teures Drittel der Preisspanne unter den offenen Tankstellen.
-function priceLevels(stations) {
-  const values = stations.filter((s) => s.isOpen && s[settings.fuel] != null).map((s) => s[settings.fuel]);
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  return (s) => {
-    const value = s[settings.fuel];
-    if (!s.isOpen || value == null || max - min < 0.005) return '';
-    const position = (value - min) / (max - min);
-    return position <= 1 / 3 ? 'cheap' : position >= 2 / 3 ? 'dear' : '';
+async function fetchFavorites() {
+  if (!favorites.length) return { time: Date.now(), stale: false, stations: [] };
+  const { prices, ...rest } = await api('prices', { ids: favorites.map((f) => f.id).join(',') });
+  return {
+    ...rest,
+    stations: favorites.map((f) => {
+      const { status, ...values } = { e5: null, e10: null, diesel: null, ...prices[f.id] };
+      return { ...f, ...values, isOpen: status === 'open' };
+    }),
   };
 }
 
-const address = (s) =>
-  [[s.street, s.houseNumber].filter(Boolean).join(' '),
-    [s.postCode && String(s.postCode).padStart(5, '0'), s.place].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-const label = (s) => s.brand || s.name || 'Tankstelle';
-const isFavorite = (id) => favorites.some((f) => f.id === id);
-
-function routeLink(s) {
-  const link = el('a', '', 'Route');
-  link.href = `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`;
-  link.target = '_blank';
-  link.rel = 'noopener';
-  link.setAttribute('aria-label', `Route zu ${label(s)}, ${address(s)}`);
-  return link;
-}
-
-function stationInfo(s) {
-  const info = el('div', 'info');
-  info.append(el('div', 'name', s.brand === 'Demo' ? s.name : label(s)), el('div', 'address', address(s)));
-  const meta = el('div', 'meta');
-  const distance = `${s.distance.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
-  meta.append(`${distance}, ${s.isOpen ? 'geöffnet' : 'geschlossen'}  `, routeLink(s));
-  info.append(meta);
-  return info;
-}
-
-function render() {
-  const isFavorites = view === 'favorites';
-  const result = data[isFavorites ? 'favorites' : 'list'];
-  const stations = current();
-  const level = priceLevels(stations);
-
-  document.body.dataset.view = view;
-  for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-current', button.dataset.view === view);
-  $('heading').textContent = isFavorites ? `${FUEL[settings.fuel]}: deine Favoriten` : `${FUEL[settings.fuel]}: ${settings.place.name}`;
-  $('demo').hidden = !result?.demo;
-
-  if (result) {
-    const time = new Date(result.time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    const count = stations.length === 1 ? '1 Tankstelle' : `${stations.length} Tankstellen`;
-    $('status').textContent = `${count}, Stand ${time} Uhr${result.stale ? ' (veraltet, Tankerkönig antwortet gerade nicht)' : ''}`;
-  }
-
-  $('stations').replaceChildren(...stations.map((s) => {
-    const item = el('li', [s.isOpen ? '' : 'closed', s.id === activeId ? 'active' : ''].join(' ').trim());
-    item.dataset.id = s.id;
-    const price = priceNode(s[settings.fuel]);
-    if (level(s)) price.classList.add(level(s));
-    const star = el('button', 'star', isFavorite(s.id) ? '★' : '☆');
-    star.type = 'button';
-    star.setAttribute('aria-pressed', isFavorite(s.id));
-    star.setAttribute('aria-label', `${label(s)}, ${address(s)} als Favorit`);
-    star.addEventListener('click', () => toggleFavorite(s));
-    item.append(price, stationInfo(s), star);
-    return item;
-  }));
-  if (result && !stations.length) {
-    $('stations').append(el('div', 'empty', isFavorites
-      ? 'Noch keine Favoriten. Tippe in der Liste auf den Stern einer Tankstelle.'
-      : 'Keine Tankstellen gefunden. Wähle einen größeren Umkreis.'));
-  }
-
-  markers.clearLayers();
-  home.setLatLng([settings.place.lat, settings.place.lng]);
-  // Günstige zuletzt, damit sie oben liegen.
-  for (const s of [...stations].reverse()) {
-    const value = s[settings.fuel];
-    const pin = el('span', '', value == null ? '–' : value.toFixed(3).replace('.', ','));
-    const popup = el('div');
-    popup.append(priceNode(value), stationInfo(s));
-    const cheap = level(s) === 'cheap';
-    L.marker([s.lat, s.lng], {
-      icon: L.divIcon({ className: `pin ${s.isOpen ? level(s) : 'closed'}`, html: pin, iconSize: null }),
-      title: label(s), zIndexOffset: cheap ? 1000 : 0,
-    }).bindPopup(popup, { offset: [0, -16] }).on('click', () => highlight(s.id)).addTo(markers);
-  }
-  fitMap();
-}
-
-function highlight(id) {
-  activeId = id;
-  for (const item of $('stations').children) {
-    item.classList.toggle('active', item.dataset.id === id);
-    if (item.dataset.id === id) item.scrollIntoView({ block: 'nearest' });
-  }
-}
-
-// ---------- Daten ----------
 async function refresh() {
   const id = ++requestId;
-  const target = view === 'favorites' ? 'favorites' : 'list';
-  $('status').textContent = 'Preise werden geladen …';
+  const target = source();
+  $('refresh').disabled = true;
+  toast('');
+  if (error) {
+    error = null;
+    render();
+  }
   try {
-    let result;
-    if (target === 'list') {
-      const { lat, lng } = settings.place;
-      result = await api('stations', { lat, lng, radius: settings.radius });
-    } else if (!favorites.length) {
-      result = { time: Date.now(), stale: false, stations: [] };
-    } else {
-      const response = await api('prices', { ids: favorites.map((f) => f.id).join(',') });
-      const none = { status: 'no prices', e5: null, e10: null, diesel: null };
-      result = {
-        ...response,
-        stations: favorites.map((f) => {
-          const { status, ...prices } = { ...none, ...response.prices[f.id] };
-          return { ...f, ...prices, isOpen: status === 'open' };
-        }),
-      };
-    }
+    const { lat, lng } = settings.place;
+    const result = target === 'favorites' ? await fetchFavorites() : await api('stations', { lat, lng, radius: settings.radius });
     if (id !== requestId) return;
     data[target] = result;
-    showMessage();
-  } catch (error) {
+    if (view === 'map' && !result.stations.length) toast(`Im Umkreis von ${settings.radius} km gibt es keine Tankstelle.`);
+  } catch (failure) {
     if (id !== requestId) return;
-    $('status').textContent = '';
-    showMessage(error.message);
+    // Mit alten Preisen bleibt die Liste stehen, sonst steht der Fehler an ihrer Stelle.
+    if (!data[target] && target === source()) error = failure.message;
+    if (data[target] || view === 'map') toast(failure.message);
   }
+  $('refresh').disabled = false;
   render();
 }
 
 function toggleFavorite(s) {
-  if (isFavorite(s.id)) {
+  if (isFavorite(s)) {
     favorites = favorites.filter((f) => f.id !== s.id);
   } else if (favorites.length >= MAX_FAVORITES) {
-    showMessage(`Mehr als ${MAX_FAVORITES} Favoriten sind nicht möglich.`);
+    toast(`Mehr als ${MAX_FAVORITES} Favoriten sind nicht möglich.`);
     return;
   } else {
     const { id, name, brand, street, houseNumber, postCode, place, lat, lng } = s;
     favorites = [...favorites, { id, name, brand, street, houseNumber, postCode, place, lat, lng }];
   }
   save('favorites', favorites);
-  if (data.favorites) data.favorites.stations = data.favorites.stations.filter((f) => isFavorite(f.id));
+  if (view === 'favorites') {
+    const { stations: shown } = data.favorites;
+    data.favorites.stations = isFavorite(s) ? [...shown, s] : shown.filter((f) => f.id !== s.id);
+  } else {
+    data.favorites = null;
+  }
   render();
+  // Der Knopf wurde neu gezeichnet und soll den Fokus behalten.
+  $(opened ? 'station-dialog' : 'map-card').querySelector('.star')?.focus();
 }
 
-function setPlace(place) {
-  settings.place = place;
+function searchAgain() {
   save('settings', settings);
-  $('places').hidden = true;
+  $('search-here').hidden = true;
   data.list = null;
+  error = null;
+  selected = 'auto';
+  scroll.list = 0;
   if (view === 'favorites') view = 'list';
+  if (view === 'list') scrollTo(0, 0);
   render();
   refresh();
 }
 
-// ---------- Bedienung ----------
-$('search').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  try {
-    const { places } = await api('places', { q: $('query').value });
-    showMessage(places.length ? null : 'Diesen Ort habe ich nicht gefunden.');
-    $('places').replaceChildren(...places.map((place) => {
-      const button = el('button', '', place.name);
-      button.type = 'button';
-      button.addEventListener('click', () => {
-        $('query').value = '';
-        setPlace({ ...place, name: place.name.split(',')[0] });
-      });
-      const item = el('li');
-      item.append(button);
-      return item;
-    }));
-    $('places').hidden = !places.length;
-  } catch (error) {
-    showMessage(error.message);
-  }
-});
-$('query').addEventListener('input', () => { $('places').hidden = true; });
-document.addEventListener('keydown', (event) => { if (event.key === 'Escape') $('places').hidden = true; });
+function setPlace(place) {
+  settings.place = place;
+  $('place-dialog').close();
+  searchAgain();
+}
 
-$('locate').addEventListener('click', () => {
+function setRadius(radius) {
+  settings.radius = radius;
+  for (const input of document.querySelectorAll('[name="radius"]')) input.checked = Number(input.value) === radius;
+  searchAgain();
+}
+
+function setView(next) {
+  if (next === view) return scrollTo({ top: 0, behavior: 'smooth' });
+  if (view !== 'map') scroll[view] = scrollY;
+  view = next;
+  selected = 'auto';
+  error = null;
+  render();
+  scrollTo(0, scroll[view] ?? 0);
+  if (Date.now() - (data[source()]?.time ?? 0) > MAX_AGE) refresh();
+}
+
+function locate() {
+  const report = (text) => ($('place-dialog').open ? ($('search-message').textContent = text) : toast(text));
   if (!window.isSecureContext || !navigator.geolocation) {
-    showMessage('Der Browser gibt den Standort nur über HTTPS oder localhost frei. Suche stattdessen nach einem Ort.');
+    report('Den Standort gibt der Browser nur über HTTPS frei. Such stattdessen nach einem Ort.');
     return;
   }
-  $('locate').disabled = true;
+  const buttons = [$('locate'), $('locate-here')];
+  for (const button of buttons) button.disabled = true;
+  const done = () => { for (const button of buttons) button.disabled = false; };
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
-      $('locate').disabled = false;
+      done();
       setPlace({ name: 'Mein Standort', lat: coords.latitude, lng: coords.longitude });
     },
-    (error) => {
-      $('locate').disabled = false;
-      showMessage(error.code === 1
-        ? 'Der Standortzugriff ist gesperrt. Erlaube ihn im Browser oder suche nach einem Ort.'
-        : 'Der Standort ließ sich nicht bestimmen. Suche stattdessen nach einem Ort.');
+    (failure) => {
+      done();
+      report(
+        failure.code === 1
+          ? 'Der Standort ist gesperrt. Erlaub ihn im Browser oder such nach einem Ort.'
+          : 'Der Standort ließ sich nicht bestimmen. Such stattdessen nach einem Ort.',
+      );
     },
     { timeout: 10_000, maximumAge: 60_000 },
   );
-});
-
-for (const radio of document.querySelectorAll('[name="fuel"]')) {
-  radio.checked = radio.value === settings.fuel;
-  radio.addEventListener('change', () => { settings.fuel = radio.value; save('settings', settings); render(); });
 }
-$('radius').value = settings.radius;
-$('radius').addEventListener('change', () => {
-  settings.radius = Number($('radius').value);
-  setPlace(settings.place);
-});
-$('sort').value = settings.sort;
-$('sort').addEventListener('change', () => { settings.sort = $('sort').value; save('settings', settings); render(); });
-$('refresh').addEventListener('click', refresh);
 
-for (const button of document.querySelectorAll('nav button')) {
-  button.addEventListener('click', () => {
-    view = button.dataset.view;
-    render();
-    if (view === 'favorites' || !data.list) refresh();
+async function searchPlace(event) {
+  event.preventDefault();
+  $('search-message').textContent = '';
+  let places = [];
+  try {
+    ({ places } = await api('places', { q: $('query').value }));
+    if (!places.length) $('search-message').textContent = 'Diesen Ort habe ich nicht gefunden.';
+  } catch (failure) {
+    $('search-message').textContent = failure.message;
+  }
+  $('places').replaceChildren(
+    ...places.map((place) => {
+      const [name, ...rest] = place.name.split(', ');
+      const choose = () => {
+        $('query').value = '';
+        $('places').replaceChildren();
+        setPlace({ ...place, name });
+      };
+      return el('li', {}, el('button', { type: 'button', onclick: choose }, icon('pin'), el('span', {}, name, el('small', {}, rest.join(', ')))));
+    }),
+  );
+}
+
+// ---------- Bedienung ----------
+for (const [name, change] of [
+  ['fuel', (value) => { settings.fuel = value; selected = 'auto'; }],
+  ['sort', (value) => { settings.sort = value; }],
+]) {
+  for (const input of document.querySelectorAll(`[name="${name}"]`)) {
+    input.checked = input.value === settings[name];
+    input.addEventListener('change', () => { change(input.value); save('settings', settings); render(); });
+  }
+}
+for (const input of document.querySelectorAll('[name="radius"]')) {
+  input.checked = Number(input.value) === settings.radius;
+  input.addEventListener('change', () => setRadius(Number(input.value)));
+  // Ein Tipp schließt das Fenster. Mit den Pfeiltasten (detail 0) bleibt es offen.
+  input.addEventListener('click', (event) => { if (event.detail) $('place-dialog').close(); });
+}
+for (const button of document.querySelectorAll('nav button')) button.addEventListener('click', () => setView(button.dataset.view));
+$('refresh').addEventListener('click', refresh);
+$('locate').addEventListener('click', locate);
+$('locate-here').addEventListener('click', locate);
+$('open-search').addEventListener('click', openPlaceDialog);
+$('search').addEventListener('submit', searchPlace);
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  // Ein Tipp neben das Fenster schließt es.
+  dialog.addEventListener('click', (event) => {
+    const { left, right, top, bottom } = dialog.getBoundingClientRect();
+    const inside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
+    if (event.target === dialog && !inside) dialog.close();
   });
 }
+$('close-place').addEventListener('click', () => $('place-dialog').close());
+$('station-dialog').addEventListener('close', () => { opened = null; });
 
 document.addEventListener('visibilitychange', () => {
-  const result = data[view === 'favorites' ? 'favorites' : 'list'];
-  if (!document.hidden && Date.now() - (result?.time ?? 0) > MAX_AGE) refresh();
+  if (!document.hidden && Date.now() - (data[source()]?.time ?? 0) > MAX_AGE) refresh();
+});
+wide.addEventListener('change', () => {
+  if (wide.matches && view === 'map') view = 'list';
+  $('station-dialog').close();
+  render();
 });
 
 render();
