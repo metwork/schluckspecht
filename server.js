@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createApp } from './app.js';
+import { createRecorder } from './recorder.js';
 
 const envFile = path.join(import.meta.dirname, '.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -8,8 +9,19 @@ if (existsSync(envFile)) process.loadEnvFile(envFile);
 const apiKey = (process.env.TANKERKOENIG_API_KEY ?? '').trim();
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
+const dataDir = process.env.DATA_DIR || path.join(import.meta.dirname, 'data');
 
-createApp({ apiKey }).listen(port, host, () => {
+function openRecorder() {
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    return createRecorder(path.join(dataDir, 'preise.sqlite'));
+  } catch (error) {
+    console.error(`Kein Preisverlauf, der Ordner ${dataDir} ist nicht nutzbar: ${error.message}`);
+  }
+}
+
+// Erfundene Preise muss niemand aufzeichnen.
+createApp({ apiKey, recorder: apiKey ? openRecorder() : undefined }).listen(port, host, () => {
   console.log(`Schluckspecht läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt: Es werden erfundene Beispieldaten angezeigt.');
 });

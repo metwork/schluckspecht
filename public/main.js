@@ -1,3 +1,4 @@
+import { createChart } from './chart.js';
 import { $, el, icon } from './dom.js';
 import { createMap } from './map.js';
 import { comparePrices, distanceKm, FUELS, sortStations } from './stations.js';
@@ -28,6 +29,7 @@ const settings = {
   fuel: 'e5',
   radius: 10,
   sort: 'price',
+  range: 'day',
   place: { name: 'Nürnberg', lat: 49.4521, lng: 11.0767 },
   ...load('settings', {}),
 };
@@ -121,7 +123,13 @@ const stationRow = (s, { best, level }) =>
   row(s, { fuel: settings.fuel, best, level, favorite: view !== 'favorites' && isFavorite(s), onOpen: () => open(s) });
 
 const stationDetails = (s, onClose) =>
-  details(s, { fuel: settings.fuel, favorite: isFavorite(s), onFavorite: () => toggleFavorite(s), onClose });
+  details(s, {
+    fuel: settings.fuel,
+    favorite: isFavorite(s),
+    chart: chart.show(s.id, settings.fuel, data[source()]?.time),
+    onFavorite: () => toggleFavorite(s),
+    onClose,
+  });
 
 // Die Tankstelle auf der Karte und das Fenster auf dem Handy
 function renderSelection(reveal = false) {
@@ -132,13 +140,14 @@ function renderSelection(reveal = false) {
 
   const automatic = selected === 'auto';
   const s = automatic ? compared.best : current(selected);
-  map.select(s?.id ?? null, { reveal });
   // Neben der Liste steht die günstigste schon groß.
-  $('map-card').hidden = !s || (automatic && wide.matches);
-  if (s) $('map-card').replaceChildren(...(wide.matches ? stationDetails(s, () => select(null)) : [stationRow(s, compared)]));
+  const hidden = !s || (automatic && wide.matches);
+  $('map-card').hidden = hidden;
+  if (!hidden) $('map-card').replaceChildren(wide.matches ? stationDetails(s, () => select(null)) : stationRow(s, compared));
+  map.select(s?.id ?? null, { reveal, covered: wide.matches ? $('map-card').offsetHeight : 0 });
   for (const button of $('stations').querySelectorAll('.row')) button.classList.toggle('active', !automatic && button.dataset.id === s?.id);
 
-  if (opened) $('station-dialog').replaceChildren(...stationDetails(current(opened), () => $('station-dialog').close()));
+  if (opened) $('station-dialog').replaceChildren(stationDetails(current(opened), () => $('station-dialog').close()));
 }
 
 // ---------- Auswahl und Fenster ----------
@@ -168,6 +177,12 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 7000);
 }
+
+const chart = createChart({
+  load: (params) => api('history', params),
+  range: settings.range,
+  onRange(range) { settings.range = range; save('settings', settings); },
+});
 
 const map = createMap($('map'), {
   onSelect: (id) => select(stations().find((s) => s.id === id)),

@@ -142,6 +142,8 @@ h1 button .icon { width: 24px; height: 24px; margin-top: 4px; color: var(--accen
 footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
 
 /* ---------- Tankstelle ---------- */
+#map-card, #station-dialog { container-type: inline-size; }
+.station { display: grid; grid-template-columns: minmax(0, 1fr); }
 .dialog-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
 .dialog-head:has(> .logo) { grid-template-columns: auto minmax(0, 1fr) auto; }
 .dialog-head p { margin-top: 2px; color: var(--dim); font-size: 14px; }
@@ -157,7 +159,40 @@ footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
 .board .active :is(dt, .price) { color: var(--sun); }
 :is(dialog, #map-card) .facts { color: var(--dim); font-size: 14px; }
 :is(dialog, #map-card) .actions { display: flex; gap: 8px; margin-top: 14px; }
-:is(dialog, #map-card) .actions > * { flex: 1; }
+:is(dialog, #map-card) .actions > * { flex: 1; padding: 0 10px; }
+
+/* ---------- Preisverlauf ---------- */
+.chart { margin-top: 14px; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; }
+.chart .segments label { padding: 0 8px; }
+/* Die Höhe steht fest, damit beim Laden und Umschalten nichts springt. */
+.chart-body { display: flow-root; min-height: 236px; }
+.chart .empty { display: grid; place-content: center; min-height: 236px; padding: 0 24px; color: var(--dim); font-size: 14px; text-align: center; text-wrap: balance; }
+.readout { margin-top: 6px; color: var(--dim); font-size: 13px; line-height: 20px; }
+.readout .price { color: var(--text); font-size: 15px; }
+.readout .price + span:not(.price) { margin-left: 8px; }
+.plot { position: relative; height: 132px; margin: 12px 4px 0 38px; color: var(--dim); font-size: 12px; line-height: 1; touch-action: pan-y; }
+.plot > * { position: absolute; }
+.plot svg { inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.plot path { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.plot .grid { stroke: var(--border); stroke-width: 1; }
+.plot small { right: calc(100% + 8px); font-size: inherit; font-variant-numeric: tabular-nums; transform: translateY(-50%); }
+.plot span { top: calc(100% + 9px); white-space: nowrap; transform: translateX(-50%); }
+.plot b { width: 12px; height: 12px; border: 2px solid var(--card); border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
+.plot p { top: 50%; width: max-content; padding: 2px 8px; background: var(--card); font-size: 13px; line-height: 1.4; text-align: center; text-wrap: balance; transform: translate(-50%, -50%); }
+.cursor { top: 0; bottom: 0; min-width: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.extremes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 32px; font-size: 13px; line-height: 17px; }
+.extremes :is(dt, dd span) { color: var(--dim); }
+.extremes .price { margin-right: 6px; color: var(--text); font-size: 15px; }
+
+/* Ist genug Platz, steht der Verlauf neben den Preisen, oben rechts bleibt Schließen. */
+@container (min-width: 560px) {
+  .station { position: relative; grid-template: repeat(2, auto) 1fr auto / minmax(0, 4fr) minmax(0, 5fr); column-gap: 26px; }
+  .station > :not(.chart) { grid-column: 1; }
+  .station > .chart { grid-area: 1 / 2 / -1; margin: 0; }
+  .station .chart-head { margin-right: 38px; }
+  .station .close { position: absolute; top: 0; right: 0; }
+}
 
 /* ---------- Fenster ---------- */
 dialog { width: min(460px, 94%); max-height: 88dvh; padding: 20px; overflow-y: auto; border: 1px solid var(--border); border-radius: 22px; background: var(--card); color: var(--text); box-shadow: var(--float); }
@@ -214,7 +249,7 @@ dialog::backdrop { background: #0b2a3466; }
   nav button[data-view='map'] { display: none; }
   .head { margin-top: 28px; }
   .map-area { position: sticky; top: calc(var(--top) + 24px); height: calc(100dvh - var(--top) - 48px); margin-top: 24px; border: 1px solid var(--border); border-radius: 19px; }
-  #map-card { left: 16px; bottom: 16px; width: min(400px, calc(100% - 32px)); padding: 16px; }
+  #map-card { right: 16px; bottom: 16px; left: 16px; max-height: calc(100% - 32px); padding: 16px; overflow-y: auto; }
 }
 
 /* ---------- Handy: Liste oder Karte ---------- */
@@ -260,6 +295,7 @@ dialog::backdrop { background: #0b2a3466; }
   [data-view='map'] #fuel { right: auto; width: 320px; }
   #map-card { width: 320px; }
   #search-here { left: calc(50% + 170px); }
+  #station-dialog { max-width: 760px; }
 }
 
 @media (hover: hover) {

@@ -41,6 +41,7 @@ export function comparePrices(stations, fuel) {
   };
 }
 
+export const priceText = (euros) => euros.toFixed(3).replace('.', ',');
 export const cents = (euros) => `${(euros * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} ct`;
 export const kilometers = (km) =>
   `${km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;

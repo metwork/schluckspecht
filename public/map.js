@@ -8,7 +8,7 @@ const PIN_HEIGHT = 32;
 
 export function createMap(container, { onSelect, onMove }) {
   const map = L.map(container, { zoomControl: false, attributionControl: false }).setView([51.2, 10.4], 6);
-  L.control.zoom({ position: 'bottomright', zoomInTitle: 'Vergrößern', zoomOutTitle: 'Verkleinern' }).addTo(map);
+  L.control.zoom({ position: 'topleft', zoomInTitle: 'Vergrößern', zoomOutTitle: 'Verkleinern' }).addTo(map);
   L.control.attribution({ position: 'topright', prefix: false }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
@@ -22,6 +22,9 @@ export function createMap(container, { onSelect, onMove }) {
   let selected = null;
   let shown = null;
   let frame = '';
+  // Bewegt sich die Karte gerade, und wenn ja, von selbst?
+  let moving = false;
+  let own = false;
 
   const visible = () => container.clientWidth > 0;
   // Auf dem Handy schweben Sorten, Tankstelle und Menü über der Karte, hochkant
@@ -70,8 +73,11 @@ export function createMap(container, { onSelect, onMove }) {
   }
 
   map.on('zoomend', declutter);
+  map.on('movestart', () => { moving = true; });
   map.on('moveend', () => {
-    if (visible()) onMove(center());
+    if (visible() && !own) onMove(center());
+    moving = false;
+    own = false;
   });
   new ResizeObserver(() => visible() && map.invalidateSize({ animate: false })).observe(container);
 
@@ -102,12 +108,22 @@ export function createMap(container, { onSelect, onMove }) {
       this.select(selected);
     },
 
-    select(id, { reveal = false } = {}) {
+    // `reveal` rückt das Schild ins Bild, `covered` ist die Höhe, die unten zusätzlich verdeckt ist.
+    select(id, { reveal = false, covered = 0 } = {}) {
       selected = id;
       for (const pin of pins) pin.marker.getElement().classList.toggle('selected', pin.id === id);
       declutter();
       const pin = reveal && visible() && pins.find((p) => p.id === id);
-      if (pin) map.panInside(pin.marker.getLatLng(), padding());
+      if (!pin) return;
+      // Der Ort liegt an der Spitze des Schilds, es ragt seitlich und nach oben darüber
+      // hinaus. Links oben stehen neben der Liste noch die Knöpfe zum Vergrößern.
+      const { paddingTopLeft: [left, top], paddingBottomRight: [right, bottom] } = padding();
+      own = true;
+      map.panInside(pin.marker.getLatLng(), {
+        paddingTopLeft: [left + 62, top + 24],
+        paddingBottomRight: [right + 26, bottom + covered],
+      });
+      own = moving;
     },
   };
 }

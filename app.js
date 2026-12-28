@@ -2,13 +2,18 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createCache } from './cache.js';
-import { demoPrices, demoStations } from './demo.js';
+import { demoHistory, demoPrices, demoStations } from './demo.js';
 import { createLimit } from './limit.js';
+import { extremes, RANGES, sections, timeFrame } from './public/history.js';
+import { FUELS } from './public/stations.js';
+import { REACH } from './recorder.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
 const TANKERKOENIG = 'https://creativecommons.tankerkoenig.de/json';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const STATION_ID = /^[\w-]{1,40}$/;
 const IDS_PER_REQUEST = 10; // Grenze von prices.php
 const MAX_IDS = 50;
 // Die App ist ohne Anmeldung erreichbar. Mehr Abfragen je Dienst gehen in fünf
@@ -54,9 +59,9 @@ function numberParam(params, name, min, max) {
 const price = (value) => (typeof value === 'number' && value > 0 ? value : null);
 const prices = (source) => ({ e5: price(source.e5), e10: price(source.e10), diesel: price(source.diesel) });
 
-export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now } = {}) {
+export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now, recorder } = {}) {
   const priceCache = createCache({ ttl: 5 * MINUTE, now });
-  const placeCache = createCache({ ttl: 24 * 60 * MINUTE, now });
+  const placeCache = createCache({ ttl: DAY, now });
   const priceLimit = createLimit({ max: MAX_REQUESTS, span: 5 * MINUTE, now });
   const placeLimit = createLimit({ max: MAX_REQUESTS, span: 5 * MINUTE, now });
 
@@ -96,38 +101,53 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return data;
   }
 
+  // Der Verlauf ist eine Zugabe. Lässt er sich nicht speichern, gibt es trotzdem Preise.
+  function remember(write) {
+    if (!recorder) return;
+    try {
+      write(recorder);
+    } catch (error) {
+      console.error(`Preisverlauf nicht gespeichert: ${error.message}`);
+    }
+  }
+
+  async function findStations(lat, lng, radius) {
+    const data = await tankerkoenig('list.php', { lat, lng, rad: radius, type: 'all', sort: 'dist' });
+    const found = data.stations.map((s) => ({
+      id: s.id,
+      name: s.name,
+      brand: s.brand,
+      street: s.street,
+      houseNumber: s.houseNumber,
+      postCode: s.postCode,
+      place: s.place,
+      lat: s.lat,
+      lng: s.lng,
+      isOpen: Boolean(s.isOpen),
+      ...prices(s),
+    }));
+    remember((r) => r.record(found));
+    return found;
+  }
+
   async function stations(params) {
     // Auf rund 100 m gerundet, damit kleine Bewegungen keine neue Anfrage auslösen.
     const lat = Number(numberParam(params, 'lat', -90, 90).toFixed(3));
     const lng = Number(numberParam(params, 'lng', -180, 180).toFixed(3));
-    const radius = numberParam(params, 'radius', 1, 25);
-    if (!apiKey) return { demo: true, time: now(), stale: false, stations: demoStations(lat, lng, radius) };
+    const radius = numberParam(params, 'radius', 1, REACH);
+    if (!apiKey) return { demo: true, time: now(), stale: false, stations: demoStations(lat, lng, radius, now()) };
 
-    const result = await priceCache(`list:${lat}:${lng}:${radius}`, async () => {
-      const data = await tankerkoenig('list.php', { lat, lng, rad: radius, type: 'all', sort: 'dist' });
-      return data.stations.map((s) => ({
-        id: s.id,
-        name: s.name,
-        brand: s.brand,
-        street: s.street,
-        houseNumber: s.houseNumber,
-        postCode: s.postCode,
-        place: s.place,
-        lat: s.lat,
-        lng: s.lng,
-        isOpen: Boolean(s.isOpen),
-        ...prices(s),
-      }));
-    });
+    const result = await priceCache(`list:${lat}:${lng}:${radius}`, () => findStations(lat, lng, radius));
+    if (result.value.length) remember((r) => r.watch({ lat, lng }, radius));
     return { demo: false, time: result.time, stale: result.stale, stations: result.value };
   }
 
   async function pricesById(params) {
     const ids = [...new Set((params.get('ids') ?? '').split(',').filter(Boolean))].sort();
-    if (!ids.length || ids.length > MAX_IDS || ids.some((id) => !/^[\w-]{1,40}$/.test(id))) {
+    if (!ids.length || ids.length > MAX_IDS || ids.some((id) => !STATION_ID.test(id))) {
       throw new HttpError(400, `Bitte 1 bis ${MAX_IDS} gültige Tankstellen angeben.`);
     }
-    if (!apiKey) return { demo: true, time: now(), stale: false, prices: demoPrices(ids) };
+    if (!apiKey) return { demo: true, time: now(), stale: false, prices: demoPrices(ids, now()) };
 
     const chunks = [];
     for (let i = 0; i < ids.length; i += IDS_PER_REQUEST) chunks.push(ids.slice(i, i + IDS_PER_REQUEST).join(','));
@@ -135,9 +155,9 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       chunks.map((chunk) =>
         priceCache(`prices:${chunk}`, async () => {
           const data = await tankerkoenig('prices.php', { ids: chunk });
-          return Object.fromEntries(
-            Object.entries(data.prices).map(([id, p]) => [id, { status: p.status, ...prices(p) }]),
-          );
+          const found = Object.entries(data.prices).map(([id, p]) => ({ id, status: p.status, ...prices(p) }));
+          remember((r) => r.record(found));
+          return Object.fromEntries(found.map(({ id, ...rest }) => [id, rest]));
         }),
       ),
     );
@@ -147,6 +167,18 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       stale: results.some((r) => r.stale),
       prices: Object.assign({}, ...results.map((r) => r.value)),
     };
+  }
+
+  async function history(params) {
+    const [id, fuel, name] = ['id', 'fuel', 'range'].map((key) => params.get(key) ?? '');
+    if (!STATION_ID.test(id) || !Object.hasOwn(FUELS, fuel) || !Object.hasOwn(RANGES, name)) {
+      throw new HttpError(400, 'Bitte eine gültige Tankstelle, Sorte und Zeitspanne angeben.');
+    }
+    if (apiKey && !recorder) throw new HttpError(503, 'Der Server zeichnet gerade keine Preise auf.');
+    const range = RANGES[name];
+    const frame = timeFrame(range, now());
+    const prices = apiKey ? recorder.read(id, fuel, frame.from) : demoHistory(id, fuel, frame.from, now());
+    return { ...frame, start: prices[0]?.[0], sections: sections(prices, range, frame), ...extremes(prices, frame) };
   }
 
   async function places(params) {
@@ -161,7 +193,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return { places: result.value };
   }
 
-  const routes = { '/api/stations': stations, '/api/prices': pricesById, '/api/places': places };
+  const routes = { '/api/stations': stations, '/api/prices': pricesById, '/api/history': history, '/api/places': places };
 
   function sendJson(res, status, body) {
     res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -179,7 +211,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     res.end(content);
   }
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     try {
       if (req.method !== 'GET') throw new HttpError(405, 'Nur GET ist erlaubt.');
       let url;
@@ -197,4 +229,18 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       sendJson(res, error.status ?? 500, { error: error instanceof HttpError ? error.message : 'Interner Fehler.' });
     }
   });
+
+  if (apiKey && recorder) {
+    // Jede Minute höchstens eine Gegend, auch wenn niemand die App benutzt.
+    const timer = setInterval(async () => {
+      try {
+        const area = recorder.due();
+        if (area) await findStations(area.lat, area.lng, REACH);
+      } catch (error) {
+        console.error(`Preisverlauf: ${error.message}`);
+      }
+    }, MINUTE);
+    server.on('close', () => clearInterval(timer));
+  }
+  return server;
 }

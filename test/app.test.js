@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../app.js';
+import { createRecorder } from '../recorder.js';
 
 const KEY = 'geheimer-schluessel';
 const LIST = '/api/stations?lat=49.4521&lng=11.0767&radius=10';
+const MINUTE = 60_000;
 
 async function start(t, options) {
   const server = createApp(options);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => server.close());
+  t.after(() => new Promise((resolve) => server.close(resolve)));
   return async (path) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
     const text = await response.text();
@@ -92,7 +94,7 @@ test('Fehlermeldungen verraten den Schlüssel nicht', async (t) => {
 
 test('ungültige Eingaben werden abgelehnt', async (t) => {
   const get = await start(t);
-  for (const path of ['/api/stations', '/api/stations?lat=49&lng=11&radius=26', '/api/stations?lat=x&lng=11&radius=5', '/api/prices?ids=', '/api/prices?ids=a%26b', '/api/places?q=', '/%E0']) {
+  for (const path of ['/api/stations', '/api/stations?lat=49&lng=11&radius=26', '/api/stations?lat=x&lng=11&radius=5', '/api/prices?ids=', '/api/prices?ids=a%26b', '/api/places?q=', '/api/history', '/api/history?id=a&fuel=super&range=day', '/api/history?id=a&fuel=e5&range=constructor', '/api/history?id=a%27&fuel=e5&range=day', '/%E0']) {
     assert.equal((await get(path)).status, 400, path);
   }
 });
@@ -114,6 +116,8 @@ test('ohne Schlüssel: Beispieldaten, die in Liste und Preisabfrage übereinstim
   const first = list.stations[0];
   const { prices } = (await get(`/api/prices?ids=${first.id}`)).json();
   assert.equal(prices[first.id].e5, first.e5);
+  const { sections } = (await get(`/api/history?id=${first.id}&fuel=e5&range=week`)).json();
+  assert.equal(sections.at(-1).low, first.e5);
 });
 
 test('Ortssuche liefert Name und Koordinaten', async (t) => {
@@ -140,4 +144,71 @@ test('mehr als 30 Abfragen in fünf Minuten gehen nicht hinaus', async (t) => {
   assert.equal((await get(place(30))).status, 200);
   assert.equal((await get(LIST)).json().stale, true);
   assert.equal(api.calls.length, 31);
+});
+
+test('der Verlauf entsteht aus Umkreissuche und Favoriten', async (t) => {
+  let time = 1000 * 24 * 60 * MINUTE;
+  const begin = time;
+  const recorder = createRecorder(':memory:', () => time);
+  const api = upstream((url) =>
+    Response.json({ ok: true, stations: [station], prices: { a: url.searchParams.has('ids') && { status: 'open', e5: 1.739, e10: false, diesel: false } } }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch, now: () => time, recorder });
+  const history = async (range) => (await get(`/api/history?id=a&fuel=e5&range=${range}`)).json();
+
+  assert.deepEqual((await history('day')).sections, []);
+  await get(LIST);
+  time += 20 * MINUTE;
+  await get('/api/prices?ids=a');
+  time += 10 * MINUTE;
+  await get(LIST);
+  time += MINUTE;
+
+  const day = await history('day');
+  assert.equal(day.to, time);
+  assert.equal(day.start, begin);
+  assert.deepEqual(day.sections, [
+    { from: begin, to: begin + 20 * MINUTE, low: 1.759, high: 1.759 },
+    { from: begin + 20 * MINUTE, to: begin + 30 * MINUTE, low: 1.739, high: 1.739 },
+    { from: begin + 30 * MINUTE, to: begin + 30 * MINUTE, low: 1.759, high: 1.759 },
+  ]);
+  assert.equal(day.low[2], 1.739);
+  assert.equal(day.high[2], 1.759);
+  const { low, high } = (await history('year')).sections.at(-1);
+  assert.deepEqual([low, high], [1.739, 1.759]);
+});
+
+test('wo gesucht wurde, fragt der Server alle 15 Minuten von selbst nach', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let time = 0;
+  const recorder = createRecorder(':memory:', () => time);
+  const api = upstream(() => Response.json({ ok: true, stations: [station] }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch, now: () => time, recorder });
+  const wait = (minutes) => {
+    for (let i = 0; i < minutes; i++) {
+      time += MINUTE;
+      t.mock.timers.tick(MINUTE);
+    }
+  };
+
+  wait(30);
+  assert.equal(api.calls.length, 0);
+  await get(LIST);
+  wait(46);
+  assert.equal(api.calls.length, 1 + 4);
+  const { searchParams } = api.calls.at(-1);
+  assert.deepEqual(['lat', 'lng', 'rad'].map((name) => searchParams.get(name)), ['49.45', '11.08', '25']);
+});
+
+test('ohne Aufzeichnung gibt es trotzdem Preise', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const api = upstream(() => Response.json({ ok: true, stations: [station] }));
+  const fail = () => { throw new Error('Platte voll'); };
+  const broken = await start(t, { apiKey: KEY, fetch: api.fetch, recorder: { record: fail, watch: fail, due: fail, read: fail } });
+  assert.equal((await broken(LIST)).json().stations.length, 1);
+
+  const none = await start(t, { apiKey: KEY, fetch: api.fetch });
+  assert.equal((await none(LIST)).json().stations.length, 1);
+  const response = await none('/api/history?id=a&fuel=e5&range=day');
+  assert.equal(response.status, 503);
+  assert.match(response.text, /zeichnet gerade keine Preise auf/);
 });

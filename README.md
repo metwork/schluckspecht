@@ -1,10 +1,10 @@
 # Schluckspecht
 
-Spritpreise in der Umgebung, für den Eigengebrauch: Umkreissuche bis 25 km, Super E5, Super E10 und Diesel, Liste, Karte und Favoriten.
+Spritpreise in der Umgebung, für den Eigengebrauch: Umkreissuche bis 25 km, Super E5, Super E10 und Diesel, Liste, Karte, Favoriten und Preisverlauf.
 
 ## Starten
 
-Benötigt wird [Node.js](https://nodejs.org) ab Version 20.12. Weitere Pakete müssen nicht installiert werden.
+Benötigt wird [Node.js](https://nodejs.org) ab Version 22.16. Weitere Pakete müssen nicht installiert werden.
 
 ```bash
 npm start
@@ -19,6 +19,17 @@ Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie
 3. App neu starten.
 
 `.env` wird von Git ignoriert. Der Schlüssel bleibt auf dem Server und wird nie an den Browser geschickt.
+
+## Preisverlauf
+
+Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Tankerkönig liefert keine alten Preise, darum schreibt der Server selbst mit, sobald ein API-Schlüssel eingetragen ist. Der Verlauf beginnt also mit der ersten Suche.
+
+- Im Umkreis von 25 km um die gesuchten Orte fragt der Server alle 15 Minuten nach, auch wenn niemand die App benutzt. Das kostet je Gegend eine Abfrage, egal wie viele Tankstellen darin liegen.
+- Das gilt für höchstens fünf Gegenden. Vorrang haben die, in denen an den meisten Tagen gesucht wurde. Nach 90 Tagen ohne Suche ist eine Gegend vergessen.
+- Gesuchte Orte merkt sich der Server nur auf etwa einen Kilometer genau.
+- Preise bleiben ein Jahr gespeichert. Bei 250 Tankstellen und 20 Preisänderungen am Tag sind das rund 170 MB.
+
+Mit Docker liegen die Preise im Volume `preise`. Es entsteht beim ersten Start von selbst und bleibt beim Aktualisieren erhalten, `docker compose down -v` würde es löschen. Ohne Docker liegen sie im Ordner `data`.
 
 ## Mit Docker hinter Caddy
 

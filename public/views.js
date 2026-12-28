@@ -60,8 +60,10 @@ export function row(s, { fuel, best, level, favorite, onOpen }) {
 }
 
 // Alles zu einer Tankstelle, im Fenster und neben der Liste auf der Karte.
-export function details(s, { fuel, favorite, onFavorite, onClose }) {
-  return [
+export function details(s, { fuel, favorite, chart, onFavorite, onClose }) {
+  return el(
+    'div',
+    { class: 'station' },
     el(
       'div',
       { class: 'dialog-head' },
@@ -77,6 +79,7 @@ export function details(s, { fuel, favorite, onFavorite, onClose }) {
       ),
     ),
     el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt, ${s.isOpen ? 'jetzt geöffnet' : 'gerade geschlossen'}`),
+    chart,
     el(
       'div',
       { class: 'actions' },
@@ -88,5 +91,5 @@ export function details(s, { fuel, favorite, onFavorite, onClose }) {
         favorite ? 'Gemerkt' : 'Merken',
       ),
     ),
-  ];
+  );
 }

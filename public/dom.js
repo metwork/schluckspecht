@@ -1,6 +1,6 @@
 // Kleine Bausteine der Oberfläche. Texte kommen immer über textContent in die
 // Seite, weil Namen und Adressen aus fremden Daten stammen.
-import { brandOf } from './stations.js';
+import { brandOf, priceText } from './stations.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -16,21 +16,20 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
-// Die Symbole stehen als <symbol> in index.html.
-export function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', `#i-${name}`);
-  svg.append(use);
-  return svg;
+export function svg(tag, props, ...children) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(props)) if (value) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
 }
+
+// Die Symbole stehen als <symbol> in index.html.
+export const icon = (name) => svg('svg', { class: 'icon', 'aria-hidden': 'true' }, svg('use', { href: `#i-${name}` }));
 
 // 1.739 -> "1,73" mit hochgestellter 9, wie am Preismast.
 export function priceNode(value) {
   if (value == null) return el('span', { class: 'price' }, '–');
-  const text = value.toFixed(3).replace('.', ',');
+  const text = priceText(value);
   return el('span', { class: 'price', role: 'img', 'aria-label': `${text} Euro` }, text.slice(0, -1), el('sup', {}, text.slice(-1)));
 }
 
