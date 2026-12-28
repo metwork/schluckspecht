@@ -1,17 +1,19 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createAuth } from './auth.js';
 import { createCache } from './cache.js';
 import { demoPrices, demoStations } from './demo.js';
+import { createLimit } from './limit.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
-const LOGIN_PAGE = path.join(import.meta.dirname, 'login.html');
 const TANKERKOENIG = 'https://creativecommons.tankerkoenig.de/json';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const MINUTE = 60_000;
 const IDS_PER_REQUEST = 10; // Grenze von prices.php
 const MAX_IDS = 50;
+// Die App ist ohne Anmeldung erreichbar. Mehr Abfragen je Dienst gehen in fünf
+// Minuten nicht hinaus, damit niemand den API-Schlüssel aufbrauchen kann.
+const MAX_REQUESTS = 30;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -25,10 +27,11 @@ const TYPES = {
 
 const HEADERS = {
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   // OpenStreetMap verlangt einen Referer für Kartenkacheln.
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Robots-Tag': 'noindex',
 };
 
 class HttpError extends Error {
@@ -51,12 +54,16 @@ function numberParam(params, name, min, max) {
 const price = (value) => (typeof value === 'number' && value > 0 ? value : null);
 const prices = (source) => ({ e5: price(source.e5), e10: price(source.e10), diesel: price(source.diesel) });
 
-export function createApp({ apiKey = '', password = '', fetch = globalThis.fetch, now = Date.now } = {}) {
-  const auth = password ? createAuth({ password, now }) : null;
+export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now } = {}) {
   const priceCache = createCache({ ttl: 5 * MINUTE, now });
   const placeCache = createCache({ ttl: 24 * 60 * MINUTE, now });
+  const priceLimit = createLimit({ max: MAX_REQUESTS, span: 5 * MINUTE, now });
+  const placeLimit = createLimit({ max: MAX_REQUESTS, span: 5 * MINUTE, now });
 
-  async function getJson(url, service) {
+  async function getJson(url, service, allowed) {
+    if (!allowed()) {
+      throw new HttpError(503, 'Gerade kommen zu viele Abfragen. Versuch es in ein paar Minuten noch einmal.');
+    }
     let response;
     try {
       response = await fetch(url, {
@@ -81,7 +88,7 @@ export function createApp({ apiKey = '', password = '', fetch = globalThis.fetch
 
   async function tankerkoenig(endpoint, params) {
     const query = new URLSearchParams({ ...params, apikey: apiKey });
-    const data = await getJson(`${TANKERKOENIG}/${endpoint}?${query}`, 'Tankerkönig');
+    const data = await getJson(`${TANKERKOENIG}/${endpoint}?${query}`, 'Tankerkönig', priceLimit);
     if (!data.ok) {
       const message = String(data.message ?? 'unbekannter Fehler').replaceAll(apiKey, '***');
       throw new HttpError(502, `Tankerkönig meldet: ${message}`);
@@ -147,8 +154,9 @@ export function createApp({ apiKey = '', password = '', fetch = globalThis.fetch
     if (q.length < 2 || q.length > 100) throw new HttpError(400, 'Bitte einen Ort oder eine Postleitzahl eingeben.');
     const query = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'de', limit: '5', 'accept-language': 'de' });
     const result = await placeCache(q.toLowerCase(), async () => {
-      const data = await getJson(`${NOMINATIM}?${query}`, 'Die Ortssuche');
-      return data.map((p) => ({ name: p.display_name, lat: Number(p.lat), lng: Number(p.lon) }));
+      const data = await getJson(`${NOMINATIM}?${query}`, 'Die Ortssuche', placeLimit);
+      // Gesucht wird nur in Deutschland, das muss nicht bei jedem Treffer stehen.
+      return data.map((p) => ({ name: p.display_name.replace(/, Deutschland$/, ''), lat: Number(p.lat), lng: Number(p.lon) }));
     });
     return { places: result.value };
   }
@@ -171,32 +179,8 @@ export function createApp({ apiKey = '', password = '', fetch = globalThis.fetch
     res.end(content);
   }
 
-  async function sendLogin(res, status, error = '') {
-    const page = await readFile(LOGIN_PAGE, 'utf8');
-    res.writeHead(status, { ...HEADERS, 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
-    res.end(page.replace('<!--error-->', error));
-  }
-
-  function redirect(res, location, headers = {}) {
-    res.writeHead(303, { ...HEADERS, ...headers, Location: location, 'Cache-Control': 'no-store' });
-    res.end();
-  }
-
-  async function login(req, res) {
-    let body = '';
-    for await (const chunk of req.setEncoding('utf8')) {
-      body += chunk;
-      if (body.length > 2000) throw new HttpError(413, 'Die Anfrage ist zu groß.');
-    }
-    const secure = req.headers['x-forwarded-proto'] === 'https';
-    const result = auth.login(new URLSearchParams(body).get('password') ?? '', secure);
-    if (result.error) await sendLogin(res, result.status, result.error);
-    else redirect(res, '/', { 'Set-Cookie': result.cookie });
-  }
-
   return http.createServer(async (req, res) => {
     try {
-      if (auth && req.method === 'POST' && req.url === '/login') return await login(req, res);
       if (req.method !== 'GET') throw new HttpError(405, 'Nur GET ist erlaubt.');
       let url;
       let pathname;
@@ -205,15 +189,6 @@ export function createApp({ apiKey = '', password = '', fetch = globalThis.fetch
         pathname = decodeURIComponent(url.pathname);
       } catch {
         throw new HttpError(400, 'Ungültige Adresse.');
-      }
-      // Skripte, Stile und Icons sind nicht geheim, sie stehen auch im Repository.
-      if (pathname === '/login') {
-        if (!auth || auth.signedIn(req)) return redirect(res, '/');
-        return await sendLogin(res, 200);
-      }
-      if (auth && !auth.signedIn(req)) {
-        if (pathname.startsWith('/api/')) throw new HttpError(401, 'Bitte neu anmelden.');
-        if (pathname === '/' || pathname === '/index.html') return redirect(res, '/login');
       }
       if (Object.hasOwn(routes, pathname)) sendJson(res, 200, await routes[pathname](url.searchParams));
       else await sendFile(res, pathname);

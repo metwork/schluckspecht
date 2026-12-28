@@ -24,7 +24,7 @@ Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie
 
 Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf einem anderen Rechner oder in einem anderen Container leitet an sie weiter.
 
-1. `.env.example` nach `.env` kopieren und `APP_PASSWORD` und den API-Schlüssel eintragen. Ist Port 3000 schon belegt, auch `PORT` ändern.
+1. `.env.example` nach `.env` kopieren und den API-Schlüssel eintragen. Ist Port 3000 schon belegt, auch `PORT` ändern.
 2. Container starten:
 
    ```bash
@@ -39,7 +39,9 @@ Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf e
    }
    ```
 
-Der Port ist damit im Heimnetz offen, aber durch die Anmeldung geschützt. Im Router gehören nur die Ports 80 und 443 von Caddy freigegeben, nicht dieser.
+Im Router gehören nur die Ports 80 und 443 von Caddy freigegeben, nicht dieser.
+
+Die App hat keine Anmeldung: Wer die Adresse kennt, kann sie benutzen. Damit niemand den API-Schlüssel aufbraucht, gehen in fünf Minuten höchstens 30 Abfragen an Tankerkönig hinaus. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
 
 Aktualisieren:
 
@@ -50,8 +52,6 @@ git pull --ff-only
 ```bash
 docker compose up -d --build
 ```
-
-Eine Anmeldung gilt 30 Tage pro Gerät und übersteht Neustarts. Ein neues `APP_PASSWORD` meldet alle Geräte ab. Nach fünf Fehlversuchen verdoppelt sich die Wartezeit mit jedem weiteren, bis 15 Minuten.
 
 „Mein Standort“ funktioniert im Browser nur über HTTPS oder localhost, die Ortssuche immer.
 
