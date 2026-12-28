@@ -1,4 +1,4 @@
-# Tanken
+# Schluckspecht
 
 Spritpreise in der Umgebung, für den Eigengebrauch: Umkreissuche bis 25 km, Super E5, Super E10 und Diesel, Liste, Karte und Favoriten.
 

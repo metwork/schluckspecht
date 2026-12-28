@@ -57,7 +57,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     let response;
     try {
       response = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': 'tanken-app/1.0 (private use)' },
+        headers: { Accept: 'application/json', 'User-Agent': 'schluckspecht/1.0 (private use)' },
         signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {

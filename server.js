@@ -10,6 +10,6 @@ const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';
 
 createApp({ apiKey }).listen(port, host, () => {
-  console.log(`Tanken-App läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+  console.log(`Schluckspecht läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt: Es werden erfundene Beispieldaten angezeigt.');
 });
