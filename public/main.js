@@ -1,12 +1,16 @@
 import { createChart } from './chart.js';
 import { $, el, icon } from './dom.js';
 import { createMap } from './map.js';
-import { comparePrices, distanceKm, FUELS, sortStations } from './stations.js';
-import { bestStation, details, notice, row } from './views.js';
+import { comparePrices, distanceKm, FUELS, MAX_PLACES, sortStations, tidy } from './stations.js';
+import { version } from './version.js';
+import { bestStation, details, notice, placeItem, row } from './views.js';
 
 const MAX_AGE = 5 * 60_000;
 const MAX_FAVORITES = 50;
 const RADII = [2, 5, 10, 15, 25];
+// So heißen Orte, die nicht aus der Suche kommen.
+const HERE = 'Mein Standort';
+const MAP_CENTER = 'Kartenausschnitt';
 // Ab dieser Breite steht die Karte neben der Liste, siehe style.css.
 const wide = matchMedia('(min-width: 921px)');
 
@@ -34,6 +38,7 @@ const settings = {
   ...load('settings', {}),
 };
 let favorites = load('favorites', []);
+let savedPlaces = load('places', []);
 
 let view = 'list'; // oder 'map' (nur auf dem Handy) oder 'favorites'
 const data = { list: null, favorites: null };
@@ -47,15 +52,21 @@ let opened = null;
 
 const source = () => (view === 'favorites' ? 'favorites' : 'list');
 const isFavorite = (s) => favorites.some((f) => f.id === s.id);
+// Der eigene Standort ist jedes Mal etwas anders und trotzdem derselbe Ort.
+const savedPlace = () => savedPlaces.find((place) => distanceKm(place, settings.place) < 0.2);
 const stations = () => (data[source()]?.stations ?? []).map((s) => ({ ...s, distance: distanceKm(settings.place, s) }));
 
 // ---------- Darstellung ----------
 function renderHead(result) {
+  const saved = savedPlace();
+  const { name } = saved ?? settings.place;
   $('title').replaceChildren(
     view === 'favorites'
       ? 'Favoriten'
-      : el('button', { type: 'button', 'aria-haspopup': 'dialog', onclick: openPlaceDialog }, el('span', {}, settings.place.name), icon('down')),
+      : el('button', { type: 'button', 'aria-haspopup': 'dialog', onclick: openPlaceDialog }, el('span', {}, name), icon('down')),
   );
+  $('save-place').classList.toggle('saved', Boolean(saved));
+  $('save-place').title = saved ? 'Gemerkter Ort' : 'Ort merken';
   const parts = view === 'favorites' ? [] : [`${settings.radius} km Umkreis`];
   if (result) {
     const time = new Date(result.time).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -64,6 +75,13 @@ function renderHead(result) {
   $('status').textContent = parts.join(' · ');
   $('status').classList.toggle('stale', Boolean(result?.stale));
   $('demo').hidden = !result?.demo;
+}
+
+// Gemerkte Orte stehen in der Ortsauswahl und bei den Favoriten.
+function renderPlaces() {
+  for (const id of ['saved-places', 'favorite-places']) {
+    $(id).replaceChildren(...savedPlaces.map((place) => placeItem('star', place.name, null, () => setPlace(place))));
+  }
 }
 
 function heroContent(all, { best, average }) {
@@ -78,7 +96,7 @@ function heroContent(all, { best, average }) {
   if (!data[source()]) return ['Preise werden geladen …', []];
   if (all.length) return ['Gerade kein Preis', notice(`Keine geöffnete Tankstelle meldet einen Preis für ${fuel}.`)];
   if (view === 'favorites') {
-    return ['Noch keine Favoriten', notice('Öffne eine Tankstelle und tippe auf „Merken“.', 'Tankstellen zeigen', () => setView('list'))];
+    return ['Noch keine Tankstelle gemerkt', notice('Öffne eine Tankstelle und tippe auf „Merken“.', 'Tankstellen zeigen', () => setView('list'))];
   }
   const larger = RADII.find((radius) => radius > settings.radius);
   return [
@@ -171,6 +189,29 @@ function openPlaceDialog() {
   $(wide.matches ? 'query' : 'place-title').focus();
 }
 
+function openSaveDialog() {
+  const saved = savedPlace();
+  if (!saved && savedPlaces.length >= MAX_PLACES) {
+    toast(`Mehr als ${MAX_PLACES} Orte sind nicht möglich.`);
+    return;
+  }
+  const place = saved ?? settings.place;
+  // Die nächste Tankstelle verrät, wie es dort heißt.
+  const [nearest] = sortStations(stations(), settings.fuel, 'distance');
+  $('save-title').textContent = saved ? 'Gemerkter Ort' : 'Ort merken';
+  $('save-name').value = [HERE, MAP_CENTER].includes(place.name) ? tidy(nearest?.place) : place.name;
+  $('save-button').textContent = saved ? 'Umbenennen' : 'Merken';
+  $('save-form').onsubmit = (event) => {
+    event.preventDefault();
+    savePlace(place, $('save-name').value.trim() || place.name);
+  };
+  $('forget-place').hidden = !saved;
+  $('forget-place').onclick = () => forgetPlace(place);
+  $('save-dialog').showModal();
+  if (wide.matches) $('save-name').select();
+  else $('save-title').focus();
+}
+
 let toastTimer;
 function toast(text) {
   $('toast').textContent = text;
@@ -188,22 +229,39 @@ const map = createMap($('map'), {
   onSelect: (id) => select(stations().find((s) => s.id === id)),
   onMove(center) {
     $('search-here').hidden = view === 'favorites' || distanceKm(center, settings.place) < settings.radius / 2;
-    $('search-here').onclick = () => setPlace({ name: 'Kartenausschnitt', ...center });
+    $('search-here').onclick = () => setPlace({ name: MAP_CENTER, ...center });
   },
 });
 
 // ---------- Daten ----------
-async function api(path, params) {
+async function api(path, params, method = 'GET') {
   let response;
   try {
-    response = await fetch(`/api/${path}?${new URLSearchParams(params)}`);
+    response = await fetch(`/api/${path}?${new URLSearchParams(params)}`, { method });
   } catch {
     throw new Error('Keine Verbindung. Prüfe dein Internet und versuch es noch einmal.');
   }
+  renew(response.headers.get('X-Version'));
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error ?? 'Die Preise ließen sich nicht laden.');
   return body;
 }
+
+// Die App bleibt auf dem Handy lange offen. Läuft auf dem Server inzwischen eine
+// andere Version, lädt sie sich neu, für jede nur einmal.
+function renew(served) {
+  if (!served || served === version || document.querySelector('dialog[open]')) return;
+  try {
+    if (sessionStorage.getItem('renewed') === served) return;
+    sessionStorage.setItem('renewed', served);
+  } catch {
+    return;
+  }
+  location.reload();
+}
+
+// Der Server fragt die Preise gemerkter Orte ab, solange sie ihm ein Gerät meldet.
+const reportPlaces = () => Promise.all(savedPlaces.map(({ lat, lng }) => api('watch', { lat, lng }, 'POST')));
 
 async function fetchFavorites() {
   if (!favorites.length) return { time: Date.now(), stale: false, stations: [] };
@@ -226,6 +284,7 @@ async function refresh() {
     error = null;
     render();
   }
+  reportPlaces().catch(() => {});
   try {
     const { lat, lng } = settings.place;
     const result = target === 'favorites' ? await fetchFavorites() : await api('stations', { lat, lng, radius: settings.radius });
@@ -262,6 +321,37 @@ function toggleFavorite(s) {
   render();
   // Der Knopf wurde neu gezeichnet und soll den Fokus behalten.
   $(opened ? 'station-dialog' : 'map-card').querySelector('.star')?.focus();
+}
+
+function storePlaces(places) {
+  savedPlaces = places;
+  save('places', savedPlaces);
+  renderPlaces();
+  render();
+}
+
+async function savePlace(place, name) {
+  $('save-dialog').close();
+  const named = { ...place, name };
+  storePlaces(savedPlaces.includes(place) ? savedPlaces.map((p) => (p === place ? named : p)) : [...savedPlaces, named]);
+  try {
+    await reportPlaces();
+  } catch {
+    toast('Gemerkt, aber der Server zeichnet die Preise dort gerade nicht auf.');
+  }
+}
+
+async function forgetPlace(place) {
+  $('save-dialog').close();
+  try {
+    await api('watch', { lat: place.lat, lng: place.lng }, 'DELETE');
+  } catch (failure) {
+    toast(failure.message);
+    return;
+  }
+  storePlaces(savedPlaces.filter((p) => p !== place));
+  // Der Server kennt Orte nur ungefähr, ein Nachbar kann derselbe gewesen sein.
+  reportPlaces().catch(() => {});
 }
 
 function searchAgain() {
@@ -312,7 +402,7 @@ function locate() {
   navigator.geolocation.getCurrentPosition(
     ({ coords }) => {
       done();
-      setPlace({ name: 'Mein Standort', lat: coords.latitude, lng: coords.longitude });
+      setPlace({ name: HERE, lat: coords.latitude, lng: coords.longitude });
     },
     (failure) => {
       done();
@@ -339,12 +429,11 @@ async function searchPlace(event) {
   $('places').replaceChildren(
     ...places.map((place) => {
       const [name, ...rest] = place.name.split(', ');
-      const choose = () => {
+      return placeItem('pin', name, rest.join(', '), () => {
         $('query').value = '';
         $('places').replaceChildren();
         setPlace({ ...place, name });
-      };
-      return el('li', {}, el('button', { type: 'button', onclick: choose }, icon('pin'), el('span', {}, name, el('small', {}, rest.join(', ')))));
+      });
     }),
   );
 }
@@ -371,8 +460,10 @@ $('locate').addEventListener('click', locate);
 $('locate-here').addEventListener('click', locate);
 $('open-search').addEventListener('click', openPlaceDialog);
 $('search').addEventListener('submit', searchPlace);
+$('save-place').addEventListener('click', openSaveDialog);
 
 for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.querySelector('.close')?.addEventListener('click', () => dialog.close());
   // Ein Tipp neben das Fenster schließt es.
   dialog.addEventListener('click', (event) => {
     const { left, right, top, bottom } = dialog.getBoundingClientRect();
@@ -380,7 +471,6 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (event.target === dialog && !inside) dialog.close();
   });
 }
-$('close-place').addEventListener('click', () => $('place-dialog').close());
 $('station-dialog').addEventListener('close', () => { opened = null; });
 
 document.addEventListener('visibilitychange', () => {
@@ -392,5 +482,7 @@ wide.addEventListener('change', () => {
   render();
 });
 
+$('version').textContent = `Version ${version}`;
+renderPlaces();
 render();
 refresh();

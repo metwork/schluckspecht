@@ -22,11 +22,11 @@ Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie
 
 ## Preisverlauf
 
-Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Tankerkönig liefert keine alten Preise, darum schreibt der Server selbst mit, sobald ein API-Schlüssel eingetragen ist. Der Verlauf beginnt also mit der ersten Suche.
+Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Tankerkönig liefert keine alten Preise, darum schreibt der Server selbst mit, sobald ein API-Schlüssel eingetragen ist.
 
-- Im Umkreis von 25 km um die gesuchten Orte fragt der Server alle 15 Minuten nach, auch wenn niemand die App benutzt. Das kostet je Gegend eine Abfrage, egal wie viele Tankstellen darin liegen.
-- Das gilt für höchstens fünf Gegenden. Vorrang haben die, in denen an den meisten Tagen gesucht wurde. Nach 90 Tagen ohne Suche ist eine Gegend vergessen.
-- Gesuchte Orte merkt sich der Server nur auf etwa einen Kilometer genau.
+- Der Stern neben dem Ortsnamen merkt sich einen Ort als Favorit, höchstens zehn sind möglich. Im Umkreis von 25 km um gemerkte Orte fragt der Server alle 15 Minuten die Preise ab, auch wenn niemand die App benutzt. Das kostet je Ort eine Abfrage, egal wie viele Tankstellen dort liegen.
+- An allen anderen Orten zeichnet er nur auf, was beim Benutzen der App geladen wird. Der Verlauf hat dort also Lücken.
+- Die Orte selbst speichert der Browser. Der Server hebt nur ihre auf etwa einen Kilometer gerundete Lage auf, ohne Namen. Nach 90 Tagen, in denen kein Gerät mit diesem Ort die App geöffnet hat, fragt er ihn nicht mehr ab.
 - Preise bleiben ein Jahr gespeichert. Bei 250 Tankstellen und 20 Preisänderungen am Tag sind das rund 170 MB.
 
 Mit Docker liegen die Preise im Volume `preise`. Es entsteht beim ersten Start von selbst und bleibt beim Aktualisieren erhalten, `docker compose down -v` würde es löschen. Ohne Docker liegen sie im Ordner `data`.
@@ -64,6 +64,8 @@ git pull --ff-only
 docker compose up -d --build
 ```
 
+Eine noch geöffnete App lädt sich danach von selbst neu. Welche Version läuft, steht ganz unten in der App.
+
 „Mein Standort“ funktioniert im Browser nur über HTTPS oder localhost, die Ortssuche immer.
 
 ## Gut zu wissen
@@ -71,8 +73,21 @@ docker compose up -d --build
 - Gleiche Abfragen gehen höchstens alle 5 Minuten an Tankerkönig, dazwischen kommt die Antwort aus dem Zwischenspeicher.
 - Ort und Umkreis ändert ein Tipp auf den Ortsnamen. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
 - Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.
-- Favoriten und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.
-- Tests: `npm test`
+- Favoriten, also Tankstellen und Orte, und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.
+
+## Entwickeln
+
+Die Version ist der Tag der letzten Änderung, ab der zweiten am selben Tag mit laufender Nummer, zum Beispiel `2026.12.29-2`. Nach einer Änderung am Programm vergibt dieser Befehl eine neue. `public/version.js` gehört dann mit in den Commit.
+
+```bash
+npm run build
+```
+
+Die Tests schlagen fehl, wenn das vergessen wurde:
+
+```bash
+npm test
+```
 
 ## Datenquellen
 

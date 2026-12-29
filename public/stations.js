@@ -41,6 +41,11 @@ export function comparePrices(stations, fuel) {
   };
 }
 
+// Weiter reicht eine Umkreissuche bei Tankerkönig nicht.
+export const REACH = 25;
+// So viele gemerkte Orte fragt der Server regelmäßig ab.
+export const MAX_PLACES = 10;
+
 export const priceText = (euros) => euros.toFixed(3).replace('.', ',');
 export const cents = (euros) => `${(euros * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} ct`;
 export const kilometers = (km) =>

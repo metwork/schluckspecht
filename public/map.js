@@ -25,6 +25,8 @@ export function createMap(container, { onSelect, onMove }) {
   // Bewegt sich die Karte gerade, und wenn ja, von selbst?
   let moving = false;
   let own = false;
+  // Stößt select() sie an, endet erst eine ältere Bewegung, bei Leaflet manchmal doppelt.
+  let starting = false;
 
   const visible = () => container.clientWidth > 0;
   // Auf dem Handy schweben Sorten, Tankstelle und Menü über der Karte, hochkant
@@ -77,7 +79,7 @@ export function createMap(container, { onSelect, onMove }) {
   map.on('moveend', () => {
     if (visible() && !own) onMove(center());
     moving = false;
-    own = false;
+    own = starting;
   });
   new ResizeObserver(() => visible() && map.invalidateSize({ animate: false })).observe(container);
 
@@ -118,11 +120,12 @@ export function createMap(container, { onSelect, onMove }) {
       // Der Ort liegt an der Spitze des Schilds, es ragt seitlich und nach oben darüber
       // hinaus. Links oben stehen neben der Liste noch die Knöpfe zum Vergrößern.
       const { paddingTopLeft: [left, top], paddingBottomRight: [right, bottom] } = padding();
-      own = true;
+      own = starting = true;
       map.panInside(pin.marker.getLatLng(), {
         paddingTopLeft: [left + 62, top + 24],
         paddingBottomRight: [right + 26, bottom + covered],
       });
+      starting = false;
       own = moving;
     },
   };

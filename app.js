@@ -5,8 +5,8 @@ import { createCache } from './cache.js';
 import { demoHistory, demoPrices, demoStations } from './demo.js';
 import { createLimit } from './limit.js';
 import { extremes, RANGES, sections, timeFrame } from './public/history.js';
-import { FUELS } from './public/stations.js';
-import { REACH } from './recorder.js';
+import { FUELS, REACH } from './public/stations.js';
+import { version } from './public/version.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
 const TANKERKOENIG = 'https://creativecommons.tankerkoenig.de/json';
@@ -72,7 +72,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     let response;
     try {
       response = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': 'schluckspecht/1.0 (private use)' },
+        headers: { Accept: 'application/json', 'User-Agent': `schluckspecht/${version} (private use)` },
         signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {
@@ -138,7 +138,6 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     if (!apiKey) return { demo: true, time: now(), stale: false, stations: demoStations(lat, lng, radius, now()) };
 
     const result = await priceCache(`list:${lat}:${lng}:${radius}`, () => findStations(lat, lng, radius));
-    if (result.value.length) remember((r) => r.watch({ lat, lng }, radius));
     return { demo: false, time: result.time, stale: result.stale, stations: result.value };
   }
 
@@ -169,16 +168,39 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     };
   }
 
+  function checkRecorder() {
+    if (!recorder) throw new HttpError(503, 'Der Server zeichnet gerade keine Preise auf.');
+  }
+
   async function history(params) {
     const [id, fuel, name] = ['id', 'fuel', 'range'].map((key) => params.get(key) ?? '');
     if (!STATION_ID.test(id) || !Object.hasOwn(FUELS, fuel) || !Object.hasOwn(RANGES, name)) {
       throw new HttpError(400, 'Bitte eine gültige Tankstelle, Sorte und Zeitspanne angeben.');
     }
-    if (apiKey && !recorder) throw new HttpError(503, 'Der Server zeichnet gerade keine Preise auf.');
+    if (apiKey) checkRecorder();
     const range = RANGES[name];
     const frame = timeFrame(range, now());
     const prices = apiKey ? recorder.read(id, fuel, frame.from) : demoHistory(id, fuel, frame.from, now());
     return { ...frame, start: prices[0]?.[0], sections: sections(prices, range, frame), ...extremes(prices, frame) };
+  }
+
+  // Die Umgebung gemerkter Orte fragt der Server von selbst ab. Wie sie heißen,
+  // weiß nur der Browser: Ohne Anmeldung ließe sich das hier von überall lesen.
+  const position = (params) => ({ lat: numberParam(params, 'lat', -90, 90), lng: numberParam(params, 'lng', -180, 180) });
+
+  function watch(params) {
+    const place = position(params);
+    // Erfundene Preise muss niemand abfragen.
+    if (!apiKey) return {};
+    checkRecorder();
+    recorder.watch(place);
+    return {};
+  }
+
+  function unwatch(params) {
+    const place = position(params);
+    recorder?.unwatch(place);
+    return {};
   }
 
   async function places(params) {
@@ -193,10 +215,23 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return { places: result.value };
   }
 
-  const routes = { '/api/stations': stations, '/api/prices': pricesById, '/api/history': history, '/api/places': places };
+  const routes = {
+    'GET /api/stations': stations,
+    'GET /api/prices': pricesById,
+    'GET /api/history': history,
+    'GET /api/places': places,
+    'POST /api/watch': watch,
+    'DELETE /api/watch': unwatch,
+  };
 
   function sendJson(res, status, body) {
-    res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.writeHead(status, {
+      ...HEADERS,
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      // Daran merkt eine noch offene Seite, dass es eine neuere gibt.
+      'X-Version': version,
+    });
     res.end(JSON.stringify(body));
   }
 
@@ -213,7 +248,6 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
 
   const server = http.createServer(async (req, res) => {
     try {
-      if (req.method !== 'GET') throw new HttpError(405, 'Nur GET ist erlaubt.');
       let url;
       let pathname;
       try {
@@ -222,8 +256,10 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       } catch {
         throw new HttpError(400, 'Ungültige Adresse.');
       }
-      if (Object.hasOwn(routes, pathname)) sendJson(res, 200, await routes[pathname](url.searchParams));
-      else await sendFile(res, pathname);
+      const route = `${req.method} ${pathname}`;
+      if (Object.hasOwn(routes, route)) sendJson(res, 200, await routes[route](url.searchParams));
+      else if (req.method === 'GET') await sendFile(res, pathname);
+      else throw new HttpError(405, 'Das ist hier nicht möglich.');
     } catch (error) {
       if (!(error instanceof HttpError)) console.error(error);
       sendJson(res, error.status ?? 500, { error: error instanceof HttpError ? error.message : 'Interner Fehler.' });
@@ -231,11 +267,12 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   });
 
   if (apiKey && recorder) {
-    // Jede Minute höchstens eine Gegend, auch wenn niemand die App benutzt.
+    // Jede Minute höchstens ein Ort, auch wenn niemand die App benutzt. Er kostet
+    // eine Abfrage, egal wie viele Tankstellen es dort gibt.
     const timer = setInterval(async () => {
       try {
-        const area = recorder.due();
-        if (area) await findStations(area.lat, area.lng, REACH);
+        const place = recorder.due();
+        if (place) await findStations(place.lat, place.lng, REACH);
       } catch (error) {
         console.error(`Preisverlauf: ${error.message}`);
       }

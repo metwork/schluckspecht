@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createRecorder } from '../recorder.js';
 
@@ -10,11 +11,19 @@ const DAY = 24 * 60 * MINUTE;
 const HOME = { lat: 49.4521, lng: 11.0767 };
 // Rund 111 km je Breitengrad
 const north = (km) => ({ lat: HOME.lat + km / 111, lng: HOME.lng });
+// So genau kennt der Server einen Ort.
+const lat = (km) => Number(north(km).lat.toFixed(2));
 
 function start(t, file = ':memory:') {
   const clock = { time: 1000 * DAY };
   const recorder = createRecorder(file, () => clock.time);
   t.after(() => recorder.close());
+  // Die Breitengrade aller Orte, die gerade fällig sind
+  const allDue = () => {
+    const found = [];
+    for (let place = recorder.due(); place; place = recorder.due()) found.push(place.lat);
+    return found;
+  };
   // Schreibt nach so vielen Minuten Preise mit, e10 und diesel fehlen meist.
   const after = (minutes, e5, e10 = null, diesel = null) => {
     clock.time += minutes * MINUTE;
@@ -23,7 +32,7 @@ function start(t, file = ':memory:') {
   // Der Verlauf in Minuten seit Beginn
   const read = (fuel = 'e5', from = 0) =>
     recorder.read('a', fuel, from).map(([since, until, price]) => [...[since, until].map((time) => (time - 1000 * DAY) / MINUTE), price]);
-  return { ...recorder, clock, after, read };
+  return { ...recorder, clock, allDue, after, read };
 }
 
 test('gleiche Preise verlängern den Zeitraum, neue beginnen einen', (t) => {
@@ -73,13 +82,17 @@ test('gelesen wird ab einem Zeitpunkt und nur die gefragte Tankstelle', (t) => {
   assert.deepEqual(read('e5', clock.time - 10 * MINUTE), [[15, 30, 1.749], [30, 30, 1.739]]);
 });
 
-test('der Verlauf übersteht einen Neustart', (t) => {
+function tempFile(t) {
   const folder = mkdtempSync(path.join(tmpdir(), 'schluckspecht-'));
   t.after(() => rmSync(folder, { recursive: true }));
-  const file = path.join(folder, 'preise.sqlite');
+  return path.join(folder, 'preise.sqlite');
+}
+
+test('Verlauf und gemerkte Orte überstehen einen Neustart', (t) => {
+  const file = tempFile(t);
   const first = createRecorder(file, () => 1000 * DAY);
   first.record([{ id: 'a', e5: 1.759, e10: null, diesel: null }]);
-  first.watch(HOME, 10);
+  first.watch(HOME);
   first.close();
 
   const { after, read, due } = start(t, file);
@@ -88,54 +101,64 @@ test('der Verlauf übersteht einen Neustart', (t) => {
   assert.deepEqual({ ...due() }, { lat: 49.45, lng: 11.08 });
 });
 
-test('eine Gegend ist alle 15 Minuten fällig', (t) => {
-  const { watch, due, clock } = start(t);
+test('eine Datei der ersten Fassung behält ihren Verlauf, gesuchte Gegenden verschwinden', (t) => {
+  const file = tempFile(t);
+  createRecorder(file).close();
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  db.exec(`
+    INSERT INTO earlier VALUES ('a', ${1000 * DAY}, ${1000 * DAY + 5 * MINUTE}, 1.759, NULL, NULL);
+    CREATE TABLE areas (lat REAL, lng REAL, days INTEGER, used INTEGER, asked INTEGER, PRIMARY KEY (lat, lng)) WITHOUT ROWID;
+  `);
+
+  const { read } = start(t, file);
+  assert.deepEqual(read(), [[0, 5, 1.759]]);
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all();
+  assert.deepEqual(tables.map(({ name }) => name), ['earlier', 'latest', 'places']);
+});
+
+test('ein gemerkter Ort ist alle 15 Minuten fällig', (t) => {
+  const { watch, unwatch, due, allDue, clock } = start(t);
   assert.equal(due(), undefined);
-  watch(HOME, 10);
+  watch(HOME);
   assert.deepEqual({ ...due() }, { lat: 49.45, lng: 11.08 });
   clock.time += 14 * MINUTE;
-  assert.equal(due(), undefined);
+  watch(HOME);
+  watch(north(50));
+  assert.deepEqual(allDue(), [lat(50)]);
   clock.time += MINUTE;
-  assert.ok(due());
+  assert.deepEqual(allDue(), [lat(0)]);
+  // Wer am längsten wartet, kommt zuerst dran.
+  clock.time += 15 * MINUTE;
+  assert.deepEqual(allDue(), [lat(50), lat(0)]);
+  clock.time += 15 * MINUTE;
+  unwatch(HOME);
+  assert.deepEqual(allDue(), [lat(50)]);
 });
 
-test('eine Suche in der Nähe gehört zur bekannten Gegend', (t) => {
-  const count = (...searches) => {
-    const { watch, due } = start(t);
-    for (const [km, radius] of searches) watch(north(km), radius);
-    let areas = 0;
-    while (due()) areas++;
-    return areas;
-  };
-  assert.equal(count([0, 10], [14, 10]), 1);
-  assert.equal(count([0, 10], [16, 10]), 2);
-  assert.equal(count([0, 25], [4, 25]), 1);
-  assert.equal(count([0, 25], [6, 25]), 2);
+test('dicht beieinander sind zwei Orte für den Server einer', (t) => {
+  const { watch, allDue } = start(t);
+  watch(HOME);
+  watch(north(0.2));
+  watch(north(2));
+  assert.deepEqual(allDue(), [lat(0), lat(2)]);
 });
 
-test('höchstens fünf Gegenden, die an den meisten Tagen genutzten zuerst', (t) => {
-  const { watch, due, clock } = start(t);
-  for (let day = 0; day < 3; day++) {
-    watch(HOME, 10);
-    clock.time += DAY;
-  }
-  for (let i = 1; i <= 7; i++) {
+test('höchstens zehn Orte, die zuletzt gemeldeten', (t) => {
+  const { watch, allDue, clock } = start(t);
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 10, 11]) {
     clock.time += MINUTE;
-    watch(north(i * 50), 10);
-    // Mehrmals am selben Tag zählt nur einmal.
-    watch(north(50), 10);
+    watch(north(i * 50));
   }
-  const lats = [];
-  for (let area = due(); area; area = due()) lats.push(area.lat);
-  assert.deepEqual(lats.sort(), [0, 200, 250, 300, 350].map((km) => Number(north(km).lat.toFixed(2))));
+  assert.deepEqual(allDue().sort(), [0, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => lat(i * 50)));
 });
 
-test('nach 90 Tagen ohne Suche ist eine Gegend vergessen, nach einem Jahr ein Preis', (t) => {
+test('nach 90 Tagen ohne Meldung ist ein Ort vergessen, nach einem Jahr ein Preis', (t) => {
   const { watch, due, after, read, clock } = start(t);
   after(0, 1.759);
   after(15, 1.749);
   after(15, 1.749);
-  watch(HOME, 10);
+  watch(HOME);
   clock.time += 89 * DAY;
   assert.ok(due());
   clock.time += 2 * DAY;

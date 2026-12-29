@@ -37,6 +37,10 @@ export const notice = (text, label, onclick) => [
   ...(label ? [el('div', { class: 'actions' }, button('primary', label, onclick))] : []),
 ];
 
+// Ein Ort zum Antippen, gefunden oder gemerkt
+export const placeItem = (symbol, name, address, onclick) =>
+  el('li', {}, el('button', { type: 'button', onclick }, icon(symbol), el('span', {}, name, address && el('small', {}, address))));
+
 // Eine Zeile der Liste, auf dem Handy auch die Tankstelle auf der Karte.
 export function row(s, { fuel, best, level, favorite, onOpen }) {
   const difference = best && s.isOpen && s[fuel] != null ? s[fuel] - best[fuel] : null;

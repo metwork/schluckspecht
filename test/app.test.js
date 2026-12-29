@@ -1,20 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../app.js';
+import { version } from '../public/version.js';
 import { createRecorder } from '../recorder.js';
 
 const KEY = 'geheimer-schluessel';
 const LIST = '/api/stations?lat=49.4521&lng=11.0767&radius=10';
+const WATCH = '/api/watch?lat=49.4521&lng=11.0767';
 const MINUTE = 60_000;
 
 async function start(t, options) {
   const server = createApp(options);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  return async (path) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+  return async (path, method) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method });
     const text = await response.text();
-    return { status: response.status, text, json: () => JSON.parse(text) };
+    return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
   };
 }
 
@@ -97,6 +99,13 @@ test('ungültige Eingaben werden abgelehnt', async (t) => {
   for (const path of ['/api/stations', '/api/stations?lat=49&lng=11&radius=26', '/api/stations?lat=x&lng=11&radius=5', '/api/prices?ids=', '/api/prices?ids=a%26b', '/api/places?q=', '/api/history', '/api/history?id=a&fuel=super&range=day', '/api/history?id=a&fuel=e5&range=constructor', '/api/history?id=a%27&fuel=e5&range=day', '/%E0']) {
     assert.equal((await get(path)).status, 400, path);
   }
+  for (const method of ['POST', 'DELETE']) {
+    for (const path of ['/api/watch', '/api/watch?lat=x&lng=11', '/api/watch?lat=49&lng=181']) {
+      assert.equal((await get(path, method)).status, 400, `${method} ${path}`);
+    }
+    assert.equal((await get(LIST, method)).status, 405);
+    assert.equal((await get('/', method)).status, 405);
+  }
 });
 
 test('Dateien außerhalb von public sind nicht abrufbar', async (t) => {
@@ -118,6 +127,14 @@ test('ohne Schlüssel: Beispieldaten, die in Liste und Preisabfrage übereinstim
   assert.equal(prices[first.id].e5, first.e5);
   const { sections } = (await get(`/api/history?id=${first.id}&fuel=e5&range=week`)).json();
   assert.equal(sections.at(-1).low, first.e5);
+  assert.equal((await get(WATCH, 'POST')).status, 200);
+  assert.equal((await get(WATCH, 'DELETE')).status, 200);
+});
+
+test('jede Antwort nennt die Version, auch eine Fehlermeldung', async (t) => {
+  const get = await start(t);
+  assert.equal((await get(LIST)).headers.get('X-Version'), version);
+  assert.equal((await get('/api/stations')).headers.get('X-Version'), version);
 });
 
 test('Ortssuche liefert Name und Koordinaten', async (t) => {
@@ -177,7 +194,7 @@ test('der Verlauf entsteht aus Umkreissuche und Favoriten', async (t) => {
   assert.deepEqual([low, high], [1.739, 1.759]);
 });
 
-test('wo gesucht wurde, fragt der Server alle 15 Minuten von selbst nach', async (t) => {
+test('gemerkte Orte fragt der Server alle 15 Minuten von selbst ab', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   let time = 0;
   const recorder = createRecorder(':memory:', () => time);
@@ -190,13 +207,18 @@ test('wo gesucht wurde, fragt der Server alle 15 Minuten von selbst nach', async
     }
   };
 
-  wait(30);
-  assert.equal(api.calls.length, 0);
+  // Eine Suche allein genügt nicht.
   await get(LIST);
+  wait(30);
+  assert.equal(api.calls.length, 1);
+  assert.equal((await get(WATCH, 'POST')).status, 200);
   wait(46);
   assert.equal(api.calls.length, 1 + 4);
   const { searchParams } = api.calls.at(-1);
   assert.deepEqual(['lat', 'lng', 'rad'].map((name) => searchParams.get(name)), ['49.45', '11.08', '25']);
+  assert.equal((await get(WATCH, 'DELETE')).status, 200);
+  wait(60);
+  assert.equal(api.calls.length, 1 + 4);
 });
 
 test('ohne Aufzeichnung gibt es trotzdem Preise', async (t) => {
@@ -205,10 +227,15 @@ test('ohne Aufzeichnung gibt es trotzdem Preise', async (t) => {
   const fail = () => { throw new Error('Platte voll'); };
   const broken = await start(t, { apiKey: KEY, fetch: api.fetch, recorder: { record: fail, watch: fail, due: fail, read: fail } });
   assert.equal((await broken(LIST)).json().stations.length, 1);
+  assert.equal((await broken(WATCH, 'POST')).status, 500);
 
   const none = await start(t, { apiKey: KEY, fetch: api.fetch });
   assert.equal((await none(LIST)).json().stations.length, 1);
-  const response = await none('/api/history?id=a&fuel=e5&range=day');
-  assert.equal(response.status, 503);
-  assert.match(response.text, /zeichnet gerade keine Preise auf/);
+  for (const request of [['/api/history?id=a&fuel=e5&range=day'], [WATCH, 'POST']]) {
+    const response = await none(...request);
+    assert.equal(response.status, 503);
+    assert.match(response.text, /zeichnet gerade keine Preise auf/);
+  }
+  // Vergessen geht immer.
+  assert.equal((await none(WATCH, 'DELETE')).status, 200);
 });

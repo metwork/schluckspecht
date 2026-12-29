@@ -1,12 +1,12 @@
 {
   "name": "schluckspecht",
-  "version": "1.0.0",
   "private": true,
   "description": "Spritpreise in der Umgebung, für den Eigengebrauch",
   "type": "module",
   "engines": { "node": ">=22.16" },
   "scripts": {
     "start": "node server.js",
+    "build": "node scripts/build.js",
     "test": "node --test"
   }
 }

@@ -1,7 +1,7 @@
 // Schreibt die Preise mit, denn Tankerkönig liefert keine alten: jede Antwort,
-// die ohnehin hereinkommt, und regelmäßig die Gegenden, in denen gesucht wird.
+// die ohnehin hereinkommt, und regelmäßig die Umgebung der gemerkten Orte.
 import { DatabaseSync } from 'node:sqlite';
-import { distanceKm } from './public/stations.js';
+import { MAX_PLACES } from './public/stations.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -9,12 +9,13 @@ const KEEP = 366 * DAY;
 // Kam länger keine Antwort, ist die Zeit dazwischen eine Lücke im Verlauf.
 const GAP = 60 * MINUTE;
 
-// Eine Gegend ist so groß wie die weiteste Umkreissuche bei Tankerkönig. Sie
-// kostet eine Anfrage je Abfrage, egal wie viele Tankstellen darin liegen.
-export const REACH = 25;
+// So oft ist ein gemerkter Ort an der Reihe, und so lange bleibt er bekannt,
+// wenn ihn kein Gerät mehr meldet.
 const INTERVAL = 15 * MINUTE;
-const MAX_AREAS = 5;
 const FORGET = 90 * DAY;
+
+// Genauer als auf rund einen Kilometer muss der Server einen Ort nicht kennen.
+const rounded = ({ lat, lng }) => [lat, lng].map((value) => Number(value.toFixed(2)));
 
 export function createRecorder(file, now = Date.now) {
   const db = new DatabaseSync(file);
@@ -29,10 +30,11 @@ export function createRecorder(file, now = Date.now) {
       station TEXT, since INTEGER, until INTEGER, e5 REAL, e10 REAL, diesel REAL,
       PRIMARY KEY (station, since)
     ) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS areas (
-      lat REAL, lng REAL, days INTEGER, used INTEGER, asked INTEGER,
+    CREATE TABLE IF NOT EXISTS places (
+      lat REAL, lng REAL, used INTEGER, asked INTEGER,
       PRIMARY KEY (lat, lng)
     ) WITHOUT ROWID;
+    DROP TABLE IF EXISTS areas; -- Am 28.12.2026 richtete es sich noch nach den Suchen.
   `);
   const find = db.prepare('SELECT * FROM latest WHERE station = ?');
   const extend = db.prepare('UPDATE latest SET until = ? WHERE station = ?');
@@ -85,42 +87,30 @@ export function createRecorder(file, now = Date.now) {
     return periods;
   }
 
-  // Merkt sich, wo gesucht wird, auf rund einen Kilometer genau. Liegt die Suche
-  // in einer bekannten Gegend, zählt sie für diese. Bei einem großen Umkreis darf
-  // am Rand etwas fehlen, sonst wäre jeder Standort eine neue Gegend.
-  function watch(place, radius) {
-    const time = now();
-    const known = db
-      .prepare('SELECT * FROM areas ORDER BY days DESC, used DESC')
-      .all()
-      .find((area) => distanceKm(area, place) <= Math.max(REACH - radius, 5));
-    if (!known) {
-      const [lat, lng] = [place.lat, place.lng].map((value) => Number(value.toFixed(2)));
-      db.prepare('INSERT INTO areas VALUES (?, ?, 1, ?, 0)').run(lat, lng, time);
-    } else if (Math.floor(known.used / DAY) < Math.floor(time / DAY)) {
-      db.prepare('UPDATE areas SET days = days + 1, used = ? WHERE lat = ? AND lng = ?').run(time, known.lat, known.lng);
-    }
+  // Jedes Gerät meldet seine gemerkten Orte immer wieder, `used` ist das letzte Mal.
+  // Sind es zu viele, bleiben die zuletzt gemeldeten.
+  function watch(place) {
+    db.prepare('INSERT INTO places VALUES (?, ?, ?, 0) ON CONFLICT DO UPDATE SET used = excluded.used').run(...rounded(place), now());
+    db.exec(`DELETE FROM places WHERE (lat, lng) NOT IN (SELECT lat, lng FROM places ORDER BY used DESC LIMIT ${MAX_PLACES})`);
   }
 
-  // Die nächste Gegend, deren Preise fällig sind. Wo an den meisten Tagen gesucht
-  // wurde, hat Vorrang, damit eine Reise nicht den Verlauf zu Hause unterbricht.
+  function unwatch(place) {
+    db.prepare('DELETE FROM places WHERE lat = ? AND lng = ?').run(...rounded(place));
+  }
+
+  // Der nächste Ort, dessen Preise fällig sind
   function due() {
     const time = now();
     if (time - cleaned > DAY) {
       cleaned = time;
       db.prepare('DELETE FROM earlier WHERE until < ?').run(time - KEEP);
       db.prepare('DELETE FROM latest WHERE until < ?').run(time - KEEP);
-      db.prepare('DELETE FROM areas WHERE used < ?').run(time - FORGET);
+      db.prepare('DELETE FROM places WHERE used < ?').run(time - FORGET);
     }
-    const area = db
-      .prepare(
-        `SELECT lat, lng FROM (SELECT * FROM areas ORDER BY days DESC, used DESC LIMIT ${MAX_AREAS})
-         WHERE asked <= ? ORDER BY asked LIMIT 1`,
-      )
-      .get(time - INTERVAL);
-    if (area) db.prepare('UPDATE areas SET asked = ? WHERE lat = ? AND lng = ?').run(time, area.lat, area.lng);
-    return area;
+    const place = db.prepare('SELECT lat, lng FROM places WHERE asked <= ? ORDER BY asked LIMIT 1').get(time - INTERVAL);
+    if (place) db.prepare('UPDATE places SET asked = ? WHERE lat = ? AND lng = ?').run(time, place.lat, place.lng);
+    return place;
   }
 
-  return { record, read, watch, due, close: () => db.close() };
+  return { record, read, watch, unwatch, due, close: () => db.close() };
 }

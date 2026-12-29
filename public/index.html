@@ -49,11 +49,16 @@
     <div class="column">
       <div class="head">
         <div>
-          <h1 id="title"></h1>
+          <div class="title">
+            <h1 id="title"></h1>
+            <button type="button" id="save-place" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
+          </div>
           <p id="status" aria-live="polite"></p>
         </div>
         <button type="button" class="round" id="refresh" aria-label="Preise aktualisieren" title="Preise aktualisieren"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
       </div>
+
+      <ul id="favorite-places" aria-label="Gemerkte Orte"></ul>
 
       <p id="demo" class="note" hidden>Erfundene Beispieldaten. Für echte Preise fehlt noch der Tankerkönig-Schlüssel.</p>
 
@@ -82,7 +87,10 @@
         <ol id="stations"></ol>
       </section>
 
-      <footer>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0. Alle Angaben ohne Gewähr.</footer>
+      <footer>
+        <p>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0. Alle Angaben ohne Gewähr.</p>
+        <p id="version"></p>
+      </footer>
     </div>
 
     <section class="map-area" aria-label="Karte">
@@ -95,7 +103,7 @@
   <dialog id="place-dialog" aria-labelledby="place-title">
     <div class="dialog-head">
       <h2 id="place-title" tabindex="-1">Wo willst du tanken?</h2>
-      <button type="button" class="close" id="close-place" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+      <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <form id="search">
       <input id="query" type="search" placeholder="Ort, Straße oder PLZ" aria-label="Ort, Straße oder Postleitzahl" autocomplete="off" enterkeyhint="search">
@@ -104,6 +112,7 @@
     <p id="search-message" role="alert"></p>
     <div class="choices">
       <ul id="places"></ul>
+      <ul id="saved-places" aria-label="Gemerkte Orte"></ul>
       <button type="button" id="locate-here"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Mein Standort</button>
     </div>
     <h3 id="radius-title">Umkreis</h3>
@@ -114,6 +123,19 @@
       <label><input type="radio" name="radius" value="15">15 km</label>
       <label><input type="radio" name="radius" value="25">25 km</label>
     </fieldset>
+  </dialog>
+
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <div class="dialog-head">
+      <h2 id="save-title" tabindex="-1"></h2>
+      <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <form id="save-form">
+      <input id="save-name" placeholder="z. B. Zuhause" aria-label="Name" maxlength="40" required autocomplete="off" enterkeyhint="done">
+      <button type="submit" class="primary" id="save-button"></button>
+    </form>
+    <p class="facts">Im Umkreis von 25 km um gemerkte Orte fragt der Server alle 15 Minuten die Preise für den Verlauf ab.</p>
+    <button type="button" class="ghost" id="forget-place">Nicht mehr merken</button>
   </dialog>
 
   <dialog id="station-dialog" aria-label="Tankstelle"></dialog>
