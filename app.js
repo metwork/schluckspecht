@@ -141,7 +141,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       place: s.place,
       lat: s.lat,
       lng: s.lng,
-      isOpen: Boolean(s.isOpen),
+      isOpen: typeof s.isOpen === 'boolean' ? s.isOpen : null,
       ...prices(s),
     }));
     remember((r) => r.record(found));

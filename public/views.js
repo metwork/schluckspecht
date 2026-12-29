@@ -75,19 +75,28 @@ export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
 // Adresse bekommt eine eigene Zeile.
 export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
   const difference = extra(s, fuel, best);
-  const [closed, same] = trend ? ['zu', 'günstig'] : ['geschlossen', 'am günstigsten'];
+  const closed = s.isOpen === false;
+  const status = closed ? 'Geschlossen' : s.isOpen ? 'Geöffnet' : 'Öffnungsstatus unbekannt';
+  const same = trend ? 'günstig' : 'am günstigsten';
   const address = streetOf(s) || cityOf(s);
-  const lines = trend ? [[address], [kilometers(s.distance)]] : [[s.isOpen === false && closed, kilometers(s.distance), address]];
+  const distance = kilometers(s.distance);
+  const lines = trend ? [address, distance] : [[distance, address].filter(Boolean).join(' · ')];
   const alternative = s.country === 'AT' ? 'Super 95' : 'E5 / E10';
   return el(
     'button',
-    { type: 'button', class: s.isOpen === false ? 'row closed' : 'row', 'data-id': s.id, onclick: onOpen },
-    logoNode(s),
+    { type: 'button', class: closed ? 'row closed' : 'row', 'data-id': s.id, onclick: onOpen },
+    el('span', { class: 'row-logo', title: status },
+      logoNode(s),
+      el('span', {
+        class: s.isOpen == null ? 'status-dot unknown' : 'status-dot',
+        role: 'img', 'aria-label': status, 'aria-hidden': closed || null,
+      }, s.isOpen == null && '?'),
+    ),
     el(
       'span',
       { class: 'what' },
       el('span', { class: 'name' }, el('span', { class: 'brand-name' }, brandOf(s).name), s.showCountry && badge(s), favorite && icon('star')),
-      ...lines.map((line) => el('small', {}, line.filter(Boolean).join(' · '))),
+      ...lines.map((line) => el('small', {}, line)),
     ),
     trend,
     el(
@@ -97,7 +106,7 @@ export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
       s.osm && supports(s, fuel) && el('small', {}, 'Standort'),
       difference != null && el('small', { class: level(s) || null }, difference ? `+${cents(difference)}` : same),
       !supports(s, fuel) && el('small', {}, alternative),
-      trend && s.isOpen === false && el('small', {}, closed),
+      closed && el('small', { class: 'closed-label' }, status),
     ),
   );
 }

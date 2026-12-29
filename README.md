@@ -95,6 +95,7 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 - Einen anderen Ort wählt ein Tipp auf den Ortsnamen. Er bleibt, bis die App neu startet oder eine halbe Stunde nicht zu sehen war. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
 - Der Umkreis steht neben der Sorte. Jeder gemerkte Ort hat seinen eigenen, überall sonst gilt der zuletzt gewählte. Bei den Favoriten steht zu jedem Ort der günstigste Preis in seinem Umkreis.
 - „Stand 14:32 Uhr“ gibt die Abrufzeit der Preise an. Bei mehreren Quellen steht oben der älteste Abruf, in den Details der jeweilige Stand.
+- Der Punkt am Tankstellenlogo zeigt den gemeldeten Öffnungsstatus. Grün bedeutet geöffnet, Rot bedeutet geschlossen. Bei geschlossenen Stationen steht zusätzlich „Geschlossen“ unter dem Preis. Ein graues Fragezeichen bedeutet, dass die Angabe fehlt.
 - Der Server speichert die Ergebnisse der Preissuche fünf Minuten zwischen. Die Öffnungszeiten kommen bei E-Control gleich mit, bei Tankerkönig separat einmal am Tag.
 - Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.
 - Favoriten, also Tankstellen und Orte, und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.

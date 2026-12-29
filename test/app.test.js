@@ -55,6 +55,17 @@ test('Umkreissuche: eine Anfrage für alle Tankstellen, danach Cache', async (t)
   assert.equal(api.calls.length, 2);
 });
 
+test('Öffnungsstatus bleibt unabhängig vom Preis und bei fehlender Angabe unbekannt', async (t) => {
+  const api = upstream(() => Response.json({ ok: true, stations: [
+    { ...station, id: 'zu', isOpen: false },
+    { ...station, id: 'offen', e5: null },
+    { ...station, id: 'unbekannt', isOpen: undefined },
+  ] }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch });
+  const { stations } = (await get(LIST)).json();
+  assert.deepEqual(stations.map((s) => [s.isOpen, s.e5]), [[false, 1.759], [true, null], [null, 1.759]]);
+});
+
 test('gleichzeitige gleiche Anfragen werden zusammengefasst', async (t) => {
   const api = upstream(() => Response.json({ ok: true, stations: [station] }));
   const get = await start(t, { apiKey: KEY, fetch: api.fetch });
