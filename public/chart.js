@@ -7,6 +7,10 @@ import { FUELS, priceText } from './stations.js';
 // Höhe der Zeichenfläche in Pixeln, wie .plot in style.css. Die Breite passt sich an.
 const HEIGHT = 132;
 
+// Die Linie springt beim neuen Preis und setzt nach einer Lücke neu an.
+export const stepLine = (sections, x, y) =>
+  sections.map((s, i) => `${s.from === sections[i - 1]?.to ? 'V' : `M${x(s.from)} `}${y(s.low)}H${x(s.to) + 0.01}`).join('');
+
 function plot({ sections, start, from, to }, range, onPoint) {
   const prices = priceTicks(sections);
   const times = timeTicks(range, { from, to });
@@ -18,16 +22,13 @@ function plot({ sections, start, from, to }, range, onPoint) {
     ...prices.map((price) => `M0 ${y(price)}H100`),
     ...times.filter(({ line }) => line).map(({ line }) => `M${x(line)} 0V${HEIGHT}`),
   ];
-  // Die Linie springt beim neuen Preis und setzt nach einer Lücke neu an.
-  const line = () =>
-    sections.map((s, i) => `${s.from === sections[i - 1]?.to ? 'V' : `M${x(s.from)} `}${y(s.low)}H${x(s.to) + 0.01}`);
   // Die runden Enden der Balken treffen den Preis, statt über ihn hinauszuragen.
   const width = range.span === 7 ? 3.5 : 6;
   const bars = () =>
     sections.map((s) => {
       const half = Math.min(width, y(s.low) - y(s.high)) / 2;
       return `M${x((s.from + s.to) / 2)} ${y(s.high) + half}V${y(s.low) - half + 0.01}`;
-    });
+    }).join('');
 
   const cursor = el('i', { class: 'cursor' });
   const latest = sections.length - 1;
@@ -40,7 +41,7 @@ function plot({ sections, start, from, to }, range, onPoint) {
       'svg',
       { viewBox: `0 0 100 ${HEIGHT}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' },
       svg('path', { class: 'grid', d: grid.join('') }),
-      svg('path', { d: (range.span ? bars() : line()).join(''), style: range.span && `stroke-width:${width}` }),
+      svg('path', { d: range.span ? bars() : stepLine(sections, x, y), style: range.span && `stroke-width:${width}` }),
     ),
     ...prices.map((price) =>
       el('small', { style: `top:${y(price)}px` }, price.toLocaleString('de-DE', { minimumFractionDigits: 2 })),

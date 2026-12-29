@@ -1,6 +1,6 @@
 # Schluckspecht
 
-Spritpreise in der Umgebung, für den Eigengebrauch: Umkreissuche bis 25 km, Super E5, Super E10 und Diesel, Liste, Karte, Favoriten und Preisverlauf.
+Spritpreise in der Umgebung, für den Eigengebrauch: Umkreissuche bis 25 km, Super E5, Super E10 und Diesel, Liste, Karte, Favoriten, Öffnungszeiten und Preisverlauf.
 
 ## Starten
 
@@ -52,7 +52,7 @@ Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf e
 
 Im Router gehören nur die Ports 80 und 443 von Caddy freigegeben, nicht dieser.
 
-Die App hat keine Anmeldung: Wer die Adresse kennt, kann sie benutzen. Damit niemand den API-Schlüssel aufbraucht, gehen in fünf Minuten höchstens 30 Abfragen an Tankerkönig hinaus. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
+Die App hat keine Anmeldung: Wer die Adresse kennt, kann sie benutzen. Damit niemand den API-Schlüssel aufbraucht, gehen in fünf Minuten höchstens 30 Abfragen nach Preisen und 15 nach Öffnungszeiten an Tankerkönig hinaus. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
 
 Aktualisieren:
 
@@ -66,12 +66,24 @@ docker compose up -d --build
 
 Eine noch geöffnete App lädt sich danach von selbst neu. Welche Version läuft, steht ganz unten in der App.
 
-„Mein Standort“ funktioniert im Browser nur über HTTPS oder localhost, die Ortssuche immer.
+## Auf dem iPhone
+
+Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Safari. Dafür muss die Adresse mit `https://` beginnen.
+
+1. Adresse in Safari öffnen.
+2. Auf „Teilen“ tippen, dann auf „Zum Home-Bildschirm“.
+
+- Die App auf dem Home-Bildschirm hat einen eigenen Speicher. Favoriten, die schon in Safari gemerkt sind, fehlen dort und müssen neu gemerkt werden.
+- Sie startet aus einer Kopie auf dem Gerät, darum sofort und auch bei schlechtem Netz. Preise kommen immer vom Server. Gibt es eine neue Version, erneuert sich die Kopie von selbst.
+- Nach unten ziehen lädt die Preise neu. Das Fenster mit den Details lässt sich nach unten wegziehen.
 
 ## Gut zu wissen
 
-- Gleiche Abfragen gehen höchstens alle 5 Minuten an Tankerkönig, dazwischen kommt die Antwort aus dem Zwischenspeicher.
-- Ort und Umkreis ändert ein Tipp auf den Ortsnamen. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
+- Die App sucht beim Öffnen immer am aktuellen Standort. Ohne ihn zeigt sie den Ort vom letzten Mal, denn Browser geben den Standort nur über HTTPS oder auf localhost frei und nur mit Erlaubnis.
+- Einen anderen Ort wählt ein Tipp auf den Ortsnamen. Er bleibt, bis die App neu startet oder eine halbe Stunde nicht zu sehen war. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
+- Der Umkreis steht neben der Sorte. Er gilt auch für die gemerkten Orte bei den Favoriten, dort steht der günstigste Preis im Umkreis.
+- „Stand 14:32 Uhr“ heißt: Um diese Zeit hat der Server die Preise bei Tankerkönig abgeholt.
+- Gleiche Abfragen nach Preisen gehen höchstens alle 5 Minuten an Tankerkönig, nach Öffnungszeiten höchstens einmal am Tag. Dazwischen kommt die Antwort aus dem Zwischenspeicher.
 - Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.
 - Favoriten, also Tankstellen und Orte, und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.
 
@@ -88,6 +100,8 @@ Die Tests schlagen fehl, wenn das vergessen wurde:
 ```bash
 npm test
 ```
+
+Der Browser startet die App aus seiner Kopie, auch auf localhost. Damit er jede Änderung sofort zeigt, in den Entwicklertools von Chrome unter „Application“, „Service workers“ die Option „Bypass for network“ einschalten.
 
 ## Datenquellen
 

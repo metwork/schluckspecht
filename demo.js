@@ -69,6 +69,17 @@ export function demoPrices(ids, time) {
   return prices;
 }
 
+// Wie die Antwort von Tankerkönig auf die Frage nach einer einzelnen Tankstelle
+export function demoHours(id) {
+  if (stationById(id, 0)?.isOpen && id.at(-1) % 3 === 0) return { wholeDay: true, openingTimes: [], overrides: [] };
+  const time = (text, start, end) => ({ text, start: `${start}:00`, end: `${end}:00` });
+  return {
+    wholeDay: false,
+    openingTimes: [time('Mo-Fr', '06:00', '22:00'), time('Samstag', '07:00', '22:00'), time('Sonntag, Feiertag', '08:00', '20:00')],
+    overrides: [],
+  };
+}
+
 // Wie recorder.read: [von, bis, Preis], gleiche Preise zusammengefasst
 export function demoHistory(id, fuel, from, to) {
   const periods = [];

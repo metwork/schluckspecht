@@ -1,11 +1,13 @@
-import http from 'node:http';
+import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { createCache } from './cache.js';
-import { demoHistory, demoPrices, demoStations } from './demo.js';
+import { demoHistory, demoHours, demoPrices, demoStations } from './demo.js';
 import { createLimit } from './limit.js';
 import { extremes, RANGES, sections, timeFrame } from './public/history.js';
-import { FUELS, REACH } from './public/stations.js';
+import { comparePrices, distanceKm, FUELS, REACH } from './public/stations.js';
 import { version } from './public/version.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
@@ -16,9 +18,10 @@ const DAY = 24 * 60 * MINUTE;
 const STATION_ID = /^[\w-]{1,40}$/;
 const IDS_PER_REQUEST = 10; // Grenze von prices.php
 const MAX_IDS = 50;
-// Die App ist ohne Anmeldung erreichbar. Mehr Abfragen je Dienst gehen in fünf
-// Minuten nicht hinaus, damit niemand den API-Schlüssel aufbrauchen kann.
-const MAX_REQUESTS = 30;
+// Die App ist ohne Anmeldung erreichbar. Mehr Abfragen gehen in fünf Minuten nicht
+// hinaus, damit niemand den API-Schlüssel aufbrauchen kann. Öffnungszeiten zählen
+// für sich, damit sie den Preisen nichts wegnehmen.
+const MAX_REQUESTS = { prices: 30, hours: 15, places: 30 };
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -38,6 +41,14 @@ const HEADERS = {
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Robots-Tag': 'noindex',
 };
+
+// Das Gerät hält eine Kopie der App, siehe public/sw.js. Welche Dateien in welcher
+// Version dazugehören, bekommt das Skript von hier vorangestellt.
+const COPY_SCRIPT = '/sw.js';
+const copied = readdirSync(PUBLIC_DIR, { recursive: true })
+  .map((file) => `/${file.replaceAll(path.sep, '/')}`.replace('/index.html', '/'))
+  .filter((file) => (file === '/' || TYPES[path.extname(file)]) && file !== COPY_SCRIPT);
+const copyHead = `const version = ${JSON.stringify(version)};\nconst files = ${JSON.stringify(copied)};\n`;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -62,8 +73,10 @@ const prices = (source) => ({ e5: price(source.e5), e10: price(source.e10), dies
 export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now, recorder } = {}) {
   const priceCache = createCache({ ttl: 5 * MINUTE, now });
   const placeCache = createCache({ ttl: DAY, now });
-  const priceLimit = createLimit({ max: MAX_REQUESTS, span: 5 * MINUTE, now });
-  const placeLimit = createLimit({ max: MAX_REQUESTS, span: 5 * MINUTE, now });
+  const hoursCache = createCache({ ttl: DAY, now });
+  const [priceLimit, hoursLimit, placeLimit] = ['prices', 'hours', 'places'].map((name) =>
+    createLimit({ max: MAX_REQUESTS[name], span: 5 * MINUTE, now }),
+  );
 
   async function getJson(url, service, allowed) {
     if (!allowed()) {
@@ -91,9 +104,9 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return data;
   }
 
-  async function tankerkoenig(endpoint, params) {
+  async function tankerkoenig(endpoint, params, allowed = priceLimit) {
     const query = new URLSearchParams({ ...params, apikey: apiKey });
-    const data = await getJson(`${TANKERKOENIG}/${endpoint}?${query}`, 'Tankerkönig', priceLimit);
+    const data = await getJson(`${TANKERKOENIG}/${endpoint}?${query}`, 'Tankerkönig', allowed);
     if (!data.ok) {
       const message = String(data.message ?? 'unbekannter Fehler').replaceAll(apiKey, '***');
       throw new HttpError(502, `Tankerkönig meldet: ${message}`);
@@ -111,8 +124,8 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     }
   }
 
-  async function findStations(lat, lng, radius) {
-    const data = await tankerkoenig('list.php', { lat, lng, rad: radius, type: 'all', sort: 'dist' });
+  async function findStations(lat, lng) {
+    const data = await tankerkoenig('list.php', { lat, lng, rad: REACH, type: 'all', sort: 'dist' });
     const found = data.stations.map((s) => ({
       id: s.id,
       name: s.name,
@@ -135,10 +148,19 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const lat = Number(numberParam(params, 'lat', -90, 90).toFixed(3));
     const lng = Number(numberParam(params, 'lng', -180, 180).toFixed(3));
     const radius = numberParam(params, 'radius', 1, REACH);
-    if (!apiKey) return { demo: true, time: now(), stale: false, stations: demoStations(lat, lng, radius, now()) };
+    // Gefragt wird immer nach dem größten Umkreis. So kostet ein anderer keine neue Abfrage.
+    const { value, time, stale } = apiKey
+      ? await priceCache(`list:${lat}:${lng}`, () => findStations(lat, lng))
+      : { value: demoStations(lat, lng, radius, now()), time: now(), stale: false };
+    const found = value.map((s) => ({ ...s, distance: distanceKm({ lat, lng }, s) })).filter((s) => s.distance <= radius);
+    return { demo: !apiKey, time, stale, stations: found };
+  }
 
-    const result = await priceCache(`list:${lat}:${lng}:${radius}`, () => findStations(lat, lng, radius));
-    return { demo: false, time: result.time, stale: result.stale, stations: result.value };
+  // Für die gemerkten Orte bei den Favoriten genügt je Sorte die günstigste.
+  async function cheapest(params) {
+    const { stations: found, ...rest } = await stations(params);
+    const best = Object.keys(FUELS).map((fuel) => comparePrices(found, fuel).best);
+    return { ...rest, stations: [...new Set(best)].filter(Boolean) };
   }
 
   async function pricesById(params) {
@@ -166,6 +188,23 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       stale: results.some((r) => r.stale),
       prices: Object.assign({}, ...results.map((r) => r.value)),
     };
+  }
+
+  // Öffnungszeiten gibt es nur einzeln. Sie ändern sich selten, darum höchstens
+  // eine Abfrage je Tankstelle und Tag.
+  async function hours(params) {
+    const id = params.get('id') ?? '';
+    if (!STATION_ID.test(id)) throw new HttpError(400, 'Bitte eine gültige Tankstelle angeben.');
+    if (!apiKey) return demoHours(id);
+    const { value } = await hoursCache(id, async () => {
+      const { station } = await tankerkoenig('detail.php', { id }, hoursLimit);
+      return {
+        wholeDay: Boolean(station?.wholeDay),
+        openingTimes: station?.openingTimes ?? [],
+        overrides: station?.overrides ?? [],
+      };
+    });
+    return value;
   }
 
   function checkRecorder() {
@@ -217,33 +256,41 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
 
   const routes = {
     'GET /api/stations': stations,
+    'GET /api/cheapest': cheapest,
     'GET /api/prices': pricesById,
     'GET /api/history': history,
+    'GET /api/hours': hours,
     'GET /api/places': places,
     'POST /api/watch': watch,
     'DELETE /api/watch': unwatch,
   };
 
-  function sendJson(res, status, body) {
-    res.writeHead(status, {
-      ...HEADERS,
+  function send(req, res, status, headers, body) {
+    // Unterwegs zählt jedes Kilobyte. Bilder sind schon gepackt.
+    const packed = /\bgzip\b/.test(req.headers['accept-encoding']) && !headers['Content-Type'].startsWith('image/');
+    res.writeHead(status, { ...HEADERS, ...headers, Vary: 'Accept-Encoding', ...(packed && { 'Content-Encoding': 'gzip' }) });
+    res.end(packed ? gzipSync(body) : body);
+  }
+
+  function sendJson(req, res, status, body) {
+    const headers = {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       // Daran merkt eine noch offene Seite, dass es eine neuere gibt.
       'X-Version': version,
-    });
-    res.end(JSON.stringify(body));
+    };
+    send(req, res, status, headers, JSON.stringify(body));
   }
 
-  async function sendFile(res, pathname) {
+  async function sendFile(req, res, pathname) {
     const file = path.join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
     const type = TYPES[path.extname(file)];
     if (!file.startsWith(PUBLIC_DIR + path.sep) || !type) throw new HttpError(404, 'Nicht gefunden.');
     const content = await readFile(file).catch(() => {
       throw new HttpError(404, 'Nicht gefunden.');
     });
-    res.writeHead(200, { ...HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache' });
-    res.end(content);
+    const body = pathname === COPY_SCRIPT ? copyHead + content : content;
+    send(req, res, 200, { 'Content-Type': type, 'Cache-Control': 'no-cache' }, body);
   }
 
   const server = http.createServer(async (req, res) => {
@@ -257,12 +304,12 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
         throw new HttpError(400, 'Ungültige Adresse.');
       }
       const route = `${req.method} ${pathname}`;
-      if (Object.hasOwn(routes, route)) sendJson(res, 200, await routes[route](url.searchParams));
-      else if (req.method === 'GET') await sendFile(res, pathname);
+      if (Object.hasOwn(routes, route)) sendJson(req, res, 200, await routes[route](url.searchParams));
+      else if (req.method === 'GET') await sendFile(req, res, pathname);
       else throw new HttpError(405, 'Das ist hier nicht möglich.');
     } catch (error) {
       if (!(error instanceof HttpError)) console.error(error);
-      sendJson(res, error.status ?? 500, { error: error instanceof HttpError ? error.message : 'Interner Fehler.' });
+      sendJson(req, res, error.status ?? 500, { error: error instanceof HttpError ? error.message : 'Interner Fehler.' });
     }
   });
 
@@ -272,7 +319,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const timer = setInterval(async () => {
       try {
         const place = recorder.due();
-        if (place) await findStations(place.lat, place.lng, REACH);
+        if (place) await findStations(place.lat, place.lng);
       } catch (error) {
         console.error(`Preisverlauf: ${error.message}`);
       }

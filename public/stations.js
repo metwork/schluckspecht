@@ -46,6 +46,15 @@ export const REACH = 25;
 // So viele gemerkte Orte fragt der Server regelmäßig ab.
 export const MAX_PLACES = 10;
 
+// Von wann Preise sind, an einem anderen Tag als heute mit Datum
+export function asOf({ time, stale }, now = Date.now()) {
+  const date = new Date(time);
+  const today = date.toDateString() === new Date(now).toDateString();
+  const day = today ? {} : { day: '2-digit', month: '2-digit' };
+  const text = date.toLocaleString('de-DE', { ...day, hour: '2-digit', minute: '2-digit' });
+  return stale ? `veraltet, von ${text} Uhr` : `Stand ${text} Uhr`;
+}
+
 export const priceText = (euros) => euros.toFixed(3).replace('.', ',');
 export const cents = (euros) => `${(euros * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} ct`;
 export const kilometers = (km) =>

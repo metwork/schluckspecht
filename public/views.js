@@ -1,6 +1,6 @@
 // Bausteine, die Tankstellen zeigen. Sie merken sich nichts, alles kommt als Argument.
 import { el, icon, logoNode, priceNode } from './dom.js';
-import { brandOf, cents, cityOf, FUELS, kilometers, streetOf } from './stations.js';
+import { asOf, brandOf, cents, cityOf, FUELS, kilometers, streetOf } from './stations.js';
 
 const button = (className, label, onclick) => el('button', { type: 'button', class: className, onclick }, label);
 
@@ -41,9 +41,36 @@ export const notice = (text, label, onclick) => [
 export const placeItem = (symbol, name, address, onclick) =>
   el('li', {}, el('button', { type: 'button', onclick }, icon(symbol), el('span', {}, name, address && el('small', {}, address))));
 
-// Eine Zeile der Liste, auf dem Handy auch die Tankstelle auf der Karte.
-export function row(s, { fuel, best, level, favorite, onOpen }) {
-  const difference = best && s.isOpen && s[fuel] != null ? s[fuel] - best[fuel] : null;
+// So viel teurer ist sie als die günstigste, 0 heißt gleich günstig.
+function extra(s, fuel, best) {
+  const difference = best && s?.isOpen && s[fuel] != null ? s[fuel] - best[fuel] : null;
+  return difference != null && difference < 0.0005 ? 0 : difference;
+}
+
+// Ein gemerkter Ort bei den Favoriten. `s` ist die günstigste Tankstelle dort, `best`
+// die günstigste an allen gemerkten Orten.
+export function placeTile(name, s, { fuel, best, text, onOpen }) {
+  const difference = extra(s, fuel, best);
+  return el(
+    'li',
+    {},
+    el(
+      'button',
+      { type: 'button', class: 'place', onclick: onOpen },
+      el('span', { class: 'name' }, icon('star'), el('span', {}, name)),
+      s && el('span', { class: 'cost' }, priceNode(s[fuel]), difference > 0 && el('small', {}, `+${cents(difference)}`)),
+      el('small', { class: 'where' }, s && logoNode(s), el('span', {}, s ? `${brandOf(s).name} · ${kilometers(s.distance)}` : text)),
+    ),
+  );
+}
+
+// Eine Zeile der Liste, auf dem Handy auch die Tankstelle auf der Karte. Mit dem
+// kleinen Verlauf bei den Favoriten ist weniger Platz: Texte sind kürzer, und die
+// Adresse bekommt eine eigene Zeile.
+export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
+  const difference = extra(s, fuel, best);
+  const [closed, same] = trend ? ['zu', 'günstig'] : ['geschlossen', 'am günstigsten'];
+  const lines = trend ? [[streetOf(s)], [kilometers(s.distance)]] : [[!s.isOpen && closed, kilometers(s.distance), streetOf(s)]];
   return el(
     'button',
     { type: 'button', class: s.isOpen ? 'row' : 'row closed', 'data-id': s.id, onclick: onOpen },
@@ -52,19 +79,21 @@ export function row(s, { fuel, best, level, favorite, onOpen }) {
       'span',
       { class: 'what' },
       el('span', { class: 'name' }, brandOf(s).name, favorite && icon('star')),
-      el('small', {}, [!s.isOpen && 'geschlossen', kilometers(s.distance), streetOf(s)].filter(Boolean).join(' · ')),
+      ...lines.map((line) => el('small', {}, line.filter(Boolean).join(' · '))),
     ),
+    trend,
     el(
       'span',
       { class: 'cost' },
       priceNode(s[fuel]),
-      difference != null && el('small', { class: level(s) || null }, difference < 0.0005 ? 'am günstigsten' : `+${cents(difference)}`),
+      difference != null && el('small', { class: level(s) || null }, difference ? `+${cents(difference)}` : same),
+      trend && !s.isOpen && el('small', {}, closed),
     ),
   );
 }
 
 // Alles zu einer Tankstelle, im Fenster und neben der Liste auf der Karte.
-export function details(s, { fuel, favorite, chart, onFavorite, onClose }) {
+export function details(s, { fuel, favorite, hours, chart, onFavorite, onClose }) {
   return el(
     'div',
     { class: 'station' },
@@ -82,7 +111,14 @@ export function details(s, { fuel, favorite, chart, onFavorite, onClose }) {
         el('div', { class: key === fuel ? 'active' : null }, el('dt', {}, name), el('dd', {}, priceNode(s[key]))),
       ),
     ),
-    el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt, ${s.isOpen ? 'jetzt geöffnet' : 'gerade geschlossen'}`),
+    el('p', { class: s.stale ? 'facts stale' : 'facts' }, el('span', {}, asOf(s)), el('span', {}, `${kilometers(s.distance)} entfernt`)),
+    el(
+      'section',
+      { class: 'hours', 'aria-label': 'Öffnungszeiten' },
+      el('h3', {}, 'Öffnungszeiten'),
+      el('p', { class: s.isOpen ? 'state open' : 'state' }, s.isOpen ? 'jetzt geöffnet' : 'gerade geschlossen'),
+      hours,
+    ),
     chart,
     el(
       'div',

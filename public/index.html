@@ -34,7 +34,7 @@
     <div class="wrap">
       <div class="brand"><img src="/icon-192.png" width="40" height="40" alt="">Schluckspecht</div>
       <nav aria-label="Ansicht">
-        <button type="button" data-view="list"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Umgebung</button>
+        <button type="button" data-view="list"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Übersicht</button>
         <button type="button" data-view="map"><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg>Karte</button>
         <button type="button" data-view="favorites"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Favoriten</button>
       </nav>
@@ -58,16 +58,26 @@
         <button type="button" class="round" id="refresh" aria-label="Preise aktualisieren" title="Preise aktualisieren"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
       </div>
 
-      <ul id="favorite-places" aria-label="Gemerkte Orte"></ul>
-
       <p id="demo" class="note" hidden>Erfundene Beispieldaten. Für echte Preise fehlt noch der Tankerkönig-Schlüssel.</p>
 
-      <fieldset class="segments" id="fuel">
-        <legend class="sr">Kraftstoff</legend>
-        <label><input type="radio" name="fuel" value="e5">Super E5</label>
-        <label><input type="radio" name="fuel" value="e10">Super E10</label>
-        <label><input type="radio" name="fuel" value="diesel">Diesel</label>
-      </fieldset>
+      <div class="filters">
+        <fieldset class="segments" id="fuel">
+          <legend class="sr">Kraftstoff</legend>
+          <label><input type="radio" name="fuel" value="e5"><span><i>Super </i>E5</span></label>
+          <label><input type="radio" name="fuel" value="e10"><span><i>Super </i>E10</span></label>
+          <label><input type="radio" name="fuel" value="diesel">Diesel</label>
+        </fieldset>
+        <label id="radius" title="Umkreis">
+          <span></span>
+          <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+          <select aria-label="Umkreis"></select>
+        </label>
+      </div>
+
+      <section id="places-area" aria-labelledby="places-title">
+        <h2 id="places-title">Orte</h2>
+        <ul id="favorite-places"></ul>
+      </section>
 
       <section id="hero" aria-labelledby="hero-title">
         <svg class="bird" viewBox="100 40 412 472" preserveAspectRatio="xMaxYMax meet" aria-hidden="true"><use href="/icon.svg#bird"/></svg>
@@ -86,6 +96,8 @@
         </div>
         <ol id="stations"></ol>
       </section>
+
+      <p id="tip" hidden><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Auch Orte lassen sich merken, mit dem Stern neben dem Ortsnamen in der Übersicht.</p>
 
       <footer>
         <p>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0. Alle Angaben ohne Gewähr.</p>
@@ -115,14 +127,6 @@
       <ul id="saved-places" aria-label="Gemerkte Orte"></ul>
       <button type="button" id="locate-here"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Mein Standort</button>
     </div>
-    <h3 id="radius-title">Umkreis</h3>
-    <fieldset class="segments" id="radius" aria-labelledby="radius-title">
-      <label><input type="radio" name="radius" value="2">2 km</label>
-      <label><input type="radio" name="radius" value="5">5 km</label>
-      <label><input type="radio" name="radius" value="10">10 km</label>
-      <label><input type="radio" name="radius" value="15">15 km</label>
-      <label><input type="radio" name="radius" value="25">25 km</label>
-    </fieldset>
   </dialog>
 
   <dialog id="save-dialog" aria-labelledby="save-title">

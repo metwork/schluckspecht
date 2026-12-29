@@ -31,7 +31,10 @@
   background: var(--bg);
   scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
+/* Hinter einem offenen Fenster bleibt die Seite stehen. */
+:root:has(dialog[open]) { overflow: hidden; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -42,8 +45,9 @@ h1 { font-size: 30px; font-weight: 700; letter-spacing: -1px; line-height: 1.15;
 h2 { font-size: 19px; font-weight: 650; letter-spacing: -.5px; line-height: 1.25; }
 h3 { font-size: 15px; font-weight: 650; }
 a { color: var(--accent); }
-button, input { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button, input, select { font: inherit; color: inherit; }
+/* Wie in einer App: Zweimal tippen vergrößert nicht, langes Drücken markiert keinen Text. */
+button, select, label, .primary { cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 :focus-visible { outline: 3px solid #c78617; outline-offset: 2px; }
 :is(h2, dialog):focus-visible { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -72,7 +76,7 @@ nav button[aria-current='true'] { background: var(--sun); color: var(--on-sun); 
 }
 .primary { border-color: transparent; background: var(--fill); color: #fff; }
 .primary .icon { fill: currentColor; width: 18px; height: 18px; }
-:is(.star[aria-pressed='true'], .saved, #saved-places, #favorite-places) .icon { fill: var(--sun); stroke: #d99a14; }
+:is(.star[aria-pressed='true'], .saved, #saved-places, #tip) .icon { fill: var(--sun); stroke: #d99a14; }
 .round { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; flex: none; border: 0; border-radius: 50%; background: var(--fill); color: #fff; }
 .note { padding: 11px 15px; border-radius: 13px; background: var(--note); font-size: 13px; }
 .segments { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--soft); }
@@ -84,6 +88,16 @@ nav button[aria-current='true'] { background: var(--sun); color: var(--on-sun); 
 .segments.small label { min-height: 32px; padding: 0 11px; border-radius: 8px; font-size: 13px; }
 /* Die Fläche zum Tippen reicht über den kleinen Umschalter hinaus. */
 .segments.small input { inset: -7px 0; height: calc(100% + 14px); }
+
+.filters { display: flex; gap: 8px; }
+#fuel { flex: 1; }
+#fuel label { padding: 0 2px; }
+#fuel i { font-style: normal; }
+/* Die Auswahl selbst ist unsichtbar. Unter 16 Pixeln Schrift würde das iPhone hineinzoomen. */
+#radius { position: relative; display: flex; align-items: center; gap: 5px; padding: 0 11px 0 14px; border-radius: 14px; background: var(--soft); font-size: 14px; font-weight: 600; white-space: nowrap; }
+#radius .icon { width: 16px; height: 16px; color: var(--accent); stroke-width: 2.6; }
+#radius select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+#radius:has(:focus-visible) { outline: 3px solid #c78617; }
 
 .price { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; line-height: 1; white-space: nowrap; }
 .price sup { margin-left: .06em; font-size: .6em; line-height: 0; vertical-align: .56em; }
@@ -103,18 +117,33 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 env(safe
 .title { display: flex; align-items: center; gap: 2px; }
 .title h1 { min-width: 0; }
 #save-place { display: grid; place-items: center; width: 44px; height: 44px; margin-block: -8px; padding: 0; flex: none; border: 0; border-radius: 50%; background: none; color: var(--accent); }
-[data-view='favorites'] #save-place { display: none; }
-.head p { margin-top: 3px; color: var(--dim); font-size: 14px; }
-.head p.stale { color: var(--dear); }
+.head p { min-height: 20px; margin-top: 3px; color: var(--dim); font-size: 14px; line-height: 20px; }
+.stale.stale { color: var(--dear); }
 h1 button { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; border: 0; background: none; font-weight: inherit; letter-spacing: inherit; line-height: inherit; text-align: left; }
 h1 button span { overflow: hidden; text-overflow: ellipsis; }
 h1 button .icon { width: 24px; height: 24px; margin-top: 4px; color: var(--accent); stroke-width: 2.4; }
 
-#favorite-places { display: flex; flex-wrap: wrap; gap: 8px; }
-:is(#favorite-places:empty, [data-view='list'] #favorite-places) { display: none; }
-#favorite-places li { min-width: 0; }
-#favorite-places button { display: flex; align-items: center; gap: 7px; max-width: 100%; min-height: 44px; padding: 0 16px 0 12px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); font-size: 14px; font-weight: 600; }
-#favorite-places span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* ---------- Gemerkte Orte ---------- */
+#places-area { margin-top: 4px; }
+#places-area h2 { margin: 0 4px 10px; }
+/* Bleibt in der letzten Reihe Platz, wird die Kachel breiter. */
+#favorite-places { display: flex; flex-wrap: wrap; gap: 10px; }
+#favorite-places li { flex: 1 1 138px; min-width: 0; container-type: inline-size; }
+/* Jeder Ort hat seinen eigenen kleinen Preismast. */
+.place { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px 14px; width: 100%; padding: 13px 15px 14px; border: 1px solid light-dark(transparent, var(--border)); border-radius: 19px; background: var(--board); color: #fff; text-align: left; }
+.place :is(.name, .where) span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .cost { display: flex; align-items: baseline; gap: 8px; }
+.place .cost .price { color: var(--sun); font-size: 30px; }
+.place small { color: #b9c8cd; font-size: 13px; }
+.place .where { display: flex; align-items: center; gap: 7px; min-height: 22px; }
+.place .logo { width: 22px; height: 22px; font-size: 9px; }
+.place .logo.fit { padding: 2px; }
+.place .logo.square { padding: 4px; }
+@container (min-width: 260px) {
+  .place { grid-template: auto auto / minmax(0, 1fr) auto; }
+  .place .cost { flex-direction: row-reverse; grid-area: 1 / 2 / 3; align-self: center; }
+  .place .cost .price { font-size: 38px; }
+}
 
 /* Die große Karte beantwortet die eigentliche Frage: Wo ist es gerade am günstigsten? */
 #hero { --bird: min(176px, 40vw - 10px); position: relative; overflow: hidden; min-height: calc(var(--bird) * 1.25); padding: 18px 20px 20px; border-radius: 19px; background: var(--hero); color: #fff; }
@@ -131,7 +160,7 @@ h1 button .icon { width: 24px; height: 24px; margin-top: 4px; color: var(--accen
 #hero .actions { position: relative; display: flex; gap: 8px; margin-top: 16px; }
 #hero .primary { background: var(--sun); color: var(--on-sun); }
 #hero .ghost { border-color: #ffffff4d; background: var(--hero); color: #fff; }
-#hero.notice h2 { max-width: calc(100% - var(--bird) + 18px); margin-bottom: 8px; color: #fff; font-size: 21px; font-weight: 700; letter-spacing: -.6px; }
+#hero.notice h2 { max-width: calc(100% - var(--bird) + 18px); margin-bottom: 8px; color: #fff; font-size: 21px; font-weight: 700; letter-spacing: -.6px; text-wrap: balance; }
 .bird { position: absolute; right: 0; bottom: 0; width: var(--bird); aspect-ratio: 412 / 472; --pump: #1a6a80; --pump-edge: #2c8199; --screen: #0b3a48; }
 
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 62px; padding: 12px 12px 8px 18px; }
@@ -150,9 +179,18 @@ h1 button .icon { width: 24px; height: 24px; margin-top: 4px; color: var(--accen
 .row.closed :is(.name, .price) { color: var(--dim); font-weight: 500; }
 .row.closed .logo { opacity: .6; }
 footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
+#tip { display: flex; gap: 10px; padding: 0 6px; color: var(--dim); font-size: 14px; }
+
+/* Bei den Favoriten zeigt jede Zeile auch die letzten 24 Stunden. */
+.row:has(.trend) { grid-template-columns: 42px minmax(0, 1fr) clamp(42px, 15vw, 78px) 66px; padding-block: 11px; }
+.trend { position: relative; height: 40px; }
+.trend svg { display: block; width: 100%; height: 100%; overflow: visible; fill: none; stroke: var(--accent); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.trend path { vector-effect: non-scaling-stroke; }
+.trend .area { stroke: none; fill: color-mix(in srgb, var(--accent) 13%, transparent); }
+.trend b { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
 
 /* ---------- Tankstelle ---------- */
-#map-card, #station-dialog { container-type: inline-size; }
+#map-card, #station-dialog { container-type: inline-size; padding: var(--pad) var(--pad) 0; }
 .station { display: grid; grid-template-columns: minmax(0, 1fr); }
 .dialog-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
 .dialog-head:has(> .logo) { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -168,8 +206,22 @@ footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
 .board .price { font-size: 27px; }
 .board .active :is(dt, .price) { color: var(--sun); }
 :is(dialog, #map-card) .facts { color: var(--dim); font-size: 14px; }
-:is(dialog, #map-card) .actions { display: flex; gap: 8px; margin-top: 14px; }
-:is(dialog, #map-card) .actions > * { flex: 1; padding: 0 10px; }
+.station .facts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; }
+
+/* ---------- Öffnungszeiten ---------- */
+.hours { display: grid; grid-template-columns: 1fr auto; place-content: start stretch; align-items: baseline; margin-top: 14px; font-size: 14px; }
+.hours .state { color: var(--dear); font-weight: 600; }
+.hours .state.open { color: var(--cheap); }
+/* Die Zeiten kommen etwas später und klappen dann auf. */
+.hours-body { display: grid; grid-column: 1 / -1; grid-template-rows: 1fr; }
+.hours-body:empty { grid-template-rows: 0fr; }
+.hours-body > * { min-height: 0; padding-top: 5px; overflow: hidden; color: var(--dim); }
+.hours dl div { display: flex; justify-content: space-between; gap: 14px; line-height: 23px; }
+.hours dd { color: var(--text); font-variant-numeric: tabular-nums; }
+.hours .change { margin-top: 4px; }
+/* Route und Merken bleiben beim Scrollen am unteren Rand stehen. */
+.station .actions { position: sticky; bottom: 0; display: flex; gap: 8px; margin: 4px calc(-1 * var(--pad)) 0; padding: 10px var(--pad) max(var(--pad), var(--safe, 0px) + 6px); background: var(--card); }
+.station .actions > * { flex: 1; padding: 0 10px; }
 
 /* ---------- Preisverlauf ---------- */
 .chart { margin-top: 14px; }
@@ -197,7 +249,7 @@ footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
 
 /* Ist genug Platz, steht der Verlauf neben den Preisen, oben rechts bleibt Schließen. */
 @container (min-width: 560px) {
-  .station { position: relative; grid-template: repeat(2, auto) 1fr auto / minmax(0, 4fr) minmax(0, 5fr); column-gap: 26px; }
+  .station { position: relative; grid-template: repeat(3, auto) 1fr auto / minmax(0, 4fr) minmax(0, 5fr); column-gap: 26px; }
   .station > :not(.chart) { grid-column: 1; }
   .station > .chart { grid-area: 1 / 2 / -1; margin: 0; }
   .station .chart-head { margin-right: 38px; }
@@ -205,18 +257,16 @@ footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
 }
 
 /* ---------- Fenster ---------- */
-dialog { width: min(460px, 94%); max-height: 88dvh; padding: 20px; overflow-y: auto; border: 1px solid var(--border); border-radius: 22px; background: var(--card); color: var(--text); box-shadow: var(--float); }
+dialog { width: min(460px, 94%); max-height: 88dvh; padding: 20px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: 22px; background: var(--card); color: var(--text); box-shadow: var(--float); }
 dialog::backdrop { background: #0b2a3466; }
 form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 14px; }
 form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 16px; }
 #search-message { margin-top: 8px; color: var(--dear); font-size: 14px; }
 #search-message:empty { display: none; }
-.choices { margin: 6px -10px 14px; }
+.choices { margin: 6px -10px -8px; }
 .choices button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 7px 10px; border: 0; border-radius: 12px; background: none; font-weight: 600; text-align: left; }
 .choices .icon { color: var(--accent); }
 .choices small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; }
-#radius { margin-top: 8px; }
-#radius label { padding: 0 2px; }
 #save-dialog .facts { margin-top: 12px; }
 #forget-place { width: 100%; margin-top: 14px; }
 
@@ -262,7 +312,10 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
   nav button[data-view='map'] { display: none; }
   .head { margin-top: 28px; }
   .map-area { position: sticky; top: calc(var(--top) + 24px); height: calc(100dvh - var(--top) - 48px); margin-top: 24px; border: 1px solid var(--border); border-radius: 19px; }
-  #map-card { right: 16px; bottom: 16px; left: 16px; max-height: calc(100% - 32px); padding: 16px; overflow-y: auto; }
+  /* Darüber bleibt immer Platz für das Preisschild der Tankstelle. */
+  #map-card { --pad: 16px; right: 16px; bottom: 16px; left: 16px; max-height: calc(100% - 126px); overflow-y: auto; }
+  /* Für drei Zeilen Öffnungszeiten ist schon Platz, dann springt nichts, wenn sie kommen. */
+  #map-card .station { min-height: 362px; }
 }
 
 /* ---------- Handy: Liste oder Karte ---------- */
@@ -276,13 +329,16 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
 
   .map-area { display: none; }
   [data-view='map'] .map-area { position: fixed; inset: var(--top) 0 0; display: block; }
-  [data-view='map'] .column > :not(#fuel) { display: none; }
-  [data-view='map'] #fuel { position: fixed; top: calc(var(--top) + 10px); right: var(--right); left: var(--left); z-index: 2; background: var(--card); box-shadow: var(--float); }
+  [data-view='map'] .column > :not(.filters) { display: none; }
+  [data-view='map'] .filters { position: fixed; top: calc(var(--top) + 10px); right: var(--right); left: var(--left); z-index: 2; }
+  [data-view='map'] :is(#fuel, #radius) { background: var(--card); box-shadow: var(--float); }
   [data-view='map'] #fuel label:has(:checked) { background: var(--fill); color: #fff; }
-  #map-card { bottom: calc(14px + env(safe-area-inset-bottom)); left: var(--left); }
+  #map-card { --pad: 0px; bottom: calc(14px + env(safe-area-inset-bottom)); left: var(--left); }
   .leaflet-control-zoom { display: none; }
 
-  #station-dialog { width: 100%; max-width: 560px; margin-bottom: 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 24px 24px 0 0; }
+  #station-dialog { --pad: 20px; --safe: env(safe-area-inset-bottom); width: 100%; max-width: 560px; margin-bottom: 0; border-width: 1px 0 0; border-radius: 24px 24px 0 0; }
+  /* Der Griff zeigt, dass sich das Fenster nach unten wegziehen lässt. */
+  #station-dialog::before { content: ''; display: block; width: 38px; height: 5px; margin: -10px auto 9px; border-radius: 3px; background: var(--line); }
   :is(#place-dialog, #save-dialog) { margin-top: calc(env(safe-area-inset-top) + 12px); }
 }
 
@@ -305,14 +361,16 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
   :root { --header: 54px; }
   header .wrap { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
   nav button { height: 40px; padding: 0 13px; }
-  [data-view='map'] #fuel { right: auto; width: 320px; }
+  [data-view='map'] .filters { right: auto; width: 320px; }
+  [data-view='map'] #fuel i { display: none; }
   #map-card { width: 320px; }
   #search-here { left: calc(50% + 170px); }
-  #station-dialog { max-width: 760px; }
+  #station-dialog { --pad: 16px; max-width: 760px; max-height: calc(100dvh - 8px); }
 }
 
 @media (hover: hover) {
-  .row:hover, .choices button:hover, .close:hover, .star:hover, #save-place:hover, #favorite-places button:hover { background: var(--soft); }
+  .row:hover, .choices button:hover, .close:hover, .star:hover, #save-place:hover { background: var(--soft); }
+  .place:hover { background: #1e333d; }
   .primary:hover, .round:hover { background: var(--fill-hover); }
   #hero .primary:hover { background: #ffd879; }
   #hero .ghost:hover, .tool:hover, nav button:not([aria-current='true']):hover { background: #ffffff1c; }
@@ -328,5 +386,14 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
   .segments label { transition: background-color .16s, color .16s; }
   dialog[open] { animation: rise .22s cubic-bezier(.2, .7, .25, 1); }
   dialog[open]::backdrop { animation: fade .18s; }
+  .hours-body { transition: grid-template-rows .22s; }
+  /* Meist ist der Standort schneller da, als man den Knopf bräuchte. */
+  .waiting .actions { animation: fade .3s 2s backwards; }
   #refresh:disabled .icon { animation: turn 1s linear infinite; }
+}
+
+/* Auf schmalen Handys muss "Super" weichen. */
+@media (max-width: 359px) {
+  #fuel i, .trend { display: none; }
+  .row:has(.trend) { grid-template-columns: 42px minmax(0, 1fr) 66px; }
 }

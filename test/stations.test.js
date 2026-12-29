@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { brandOf, cents, cityOf, comparePrices, sortStations, streetOf, tidy } from '../public/stations.js';
+import { asOf, brandOf, cents, cityOf, comparePrices, sortStations, streetOf, tidy } from '../public/stations.js';
 
 const station = (id, e5, distance, isOpen = true) => ({ id, e5, distance, isOpen });
 const ids = (stations) => stations.map((s) => s.id).join(' ');
@@ -74,4 +74,11 @@ test('groß geschriebene Adressen werden lesbar', () => {
 test('Preisunterschiede in Cent', () => {
   assert.equal(cents(1.759 - 1.749), '1 ct');
   assert.equal(cents(0.005), '0,5 ct');
+});
+
+test('von wann Preise sind, an einem anderen Tag mit Datum', () => {
+  const time = new Date(2026, 11, 29, 14, 32).getTime();
+  assert.equal(asOf({ time, stale: false }, time + 60_000), 'Stand 14:32 Uhr');
+  assert.equal(asOf({ time, stale: true }, time + 60_000), 'veraltet, von 14:32 Uhr');
+  assert.equal(asOf({ time, stale: false }, new Date(2026, 11, 30, 0, 5).getTime()), 'Stand 29.12., 14:32 Uhr');
 });

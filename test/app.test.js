@@ -13,8 +13,8 @@ async function start(t, options) {
   const server = createApp(options);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  return async (path, method) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method });
+  return async (path, method, headers) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers });
     const text = await response.text();
     return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
   };
@@ -35,7 +35,8 @@ const station = { id: 'a', name: 'A', lat: 49.45, lng: 11.07, e5: 1.759, e10: fa
 test('Umkreissuche: eine Anfrage für alle Tankstellen, danach Cache', async (t) => {
   let time = 0;
   const many = Array.from({ length: 80 }, (_, i) => ({ ...station, id: `s${i}` }));
-  const api = upstream(() => Response.json({ ok: true, stations: many }));
+  const far = { ...station, id: 'weit', lat: 49.6 };
+  const api = upstream(() => Response.json({ ok: true, stations: [...many, far] }));
   const get = await start(t, { apiKey: KEY, fetch: api.fetch, now: () => time });
 
   const first = await get(LIST);
@@ -43,9 +44,11 @@ test('Umkreissuche: eine Anfrage für alle Tankstellen, danach Cache', async (t)
   assert.equal(first.json().stations[0].e10, null);
   assert.ok(!first.text.includes(KEY));
   assert.equal(api.calls[0].searchParams.get('type'), 'all');
-  assert.equal(api.calls[0].searchParams.get('rad'), '10');
+  assert.equal(api.calls[0].searchParams.get('rad'), '25');
 
   await get('/api/stations?lat=49.45211&lng=11.07671&radius=10');
+  // Auch ein anderer Umkreis braucht keine neue Abfrage.
+  assert.equal((await get(LIST.replace('=10', '=25'))).json().stations.length, 81);
   assert.equal(api.calls.length, 1);
   time = 5 * 60_000;
   await get(LIST);
@@ -57,6 +60,49 @@ test('gleichzeitige gleiche Anfragen werden zusammengefasst', async (t) => {
   const get = await start(t, { apiKey: KEY, fetch: api.fetch });
   await Promise.all([get(LIST), get(LIST), get(LIST)]);
   assert.equal(api.calls.length, 1);
+});
+
+test('zu einem gemerkten Ort gibt es je Sorte die günstigste', async (t) => {
+  const stations = [
+    { ...station, id: 'e5', e5: 1.7, e10: 1.69, diesel: null },
+    { ...station, id: 'rest', e5: 1.75, e10: 1.6, diesel: 1.55 },
+    { ...station, id: 'teuer', e5: 1.8, e10: 1.7, diesel: 1.6 },
+    { ...station, id: 'zu', e5: 1.5, e10: 1.5, diesel: 1.5, isOpen: false },
+    { ...station, id: 'weit', e5: 1.4, e10: 1.4, diesel: 1.4, lat: 49.6 },
+  ];
+  const api = upstream(() => Response.json({ ok: true, stations }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch });
+  await get(LIST);
+  const { stations: found, ...rest } = (await get(LIST.replace('stations', 'cheapest'))).json();
+  assert.deepEqual(found.map((s) => s.id), ['e5', 'rest']);
+  assert.deepEqual(Object.keys(rest), ['demo', 'time', 'stale']);
+  assert.equal(api.calls.length, 1);
+});
+
+test('Öffnungszeiten: eine Anfrage je Tankstelle und Tag', async (t) => {
+  let time = 0;
+  const openingTimes = [{ text: 'Mo-Fr', start: '06:00:00', end: '22:00:00' }];
+  const api = upstream(() => Response.json({ ok: true, station: { id: 'a', wholeDay: false, openingTimes, overrides: null, state: 'deBY' } }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch, now: () => time });
+
+  assert.deepEqual((await get('/api/hours?id=a')).json(), { wholeDay: false, openingTimes, overrides: [] });
+  assert.match(api.calls[0].pathname, /detail\.php$/);
+  assert.equal(api.calls[0].searchParams.get('id'), 'a');
+  time = 23 * 60 * MINUTE;
+  await get('/api/hours?id=a');
+  assert.equal(api.calls.length, 1);
+  time = 24 * 60 * MINUTE;
+  await get('/api/hours?id=a');
+  assert.equal(api.calls.length, 2);
+});
+
+test('Öffnungszeiten nehmen den Preisen keine Abfragen weg', async (t) => {
+  const api = upstream(() => Response.json({ ok: true, stations: [station], station: { wholeDay: true } }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch });
+  for (let i = 0; i < 15; i++) assert.equal((await get(`/api/hours?id=s${i}`)).status, 200);
+  assert.equal((await get('/api/hours?id=s15')).status, 503);
+  assert.equal(api.calls.length, 15);
+  for (let i = 0; i < 30; i++) assert.equal((await get(`/api/stations?lat=${40 + i / 10}&lng=11&radius=5`)).status, 200);
 });
 
 test('Preisabfrage teilt in 10er-Blöcke auf', async (t) => {
@@ -96,7 +142,7 @@ test('Fehlermeldungen verraten den Schlüssel nicht', async (t) => {
 
 test('ungültige Eingaben werden abgelehnt', async (t) => {
   const get = await start(t);
-  for (const path of ['/api/stations', '/api/stations?lat=49&lng=11&radius=26', '/api/stations?lat=x&lng=11&radius=5', '/api/prices?ids=', '/api/prices?ids=a%26b', '/api/places?q=', '/api/history', '/api/history?id=a&fuel=super&range=day', '/api/history?id=a&fuel=e5&range=constructor', '/api/history?id=a%27&fuel=e5&range=day', '/%E0']) {
+  for (const path of ['/api/stations', '/api/stations?lat=49&lng=11&radius=26', '/api/stations?lat=x&lng=11&radius=5', '/api/cheapest?lat=49&lng=11&radius=26', '/api/prices?ids=', '/api/prices?ids=a%26b', '/api/hours', '/api/hours?id=a%27', '/api/places?q=', '/api/history', '/api/history?id=a&fuel=super&range=day', '/api/history?id=a&fuel=e5&range=constructor', '/api/history?id=a%27&fuel=e5&range=day', '/%E0']) {
     assert.equal((await get(path)).status, 400, path);
   }
   for (const method of ['POST', 'DELETE']) {
@@ -116,6 +162,29 @@ test('Dateien außerhalb von public sind nicht abrufbar', async (t) => {
   }
 });
 
+test('zur Kopie auf dem Gerät gehören alle Dateien der App', async (t) => {
+  const get = await start(t);
+  const script = await get('/sw.js');
+  assert.equal(script.headers.get('Content-Type'), 'text/javascript; charset=utf-8');
+  const [, name, list] = script.text.match(/^const version = (.*);\nconst files = (.*);\n/);
+  assert.equal(JSON.parse(name), version);
+  const files = JSON.parse(list);
+  for (const file of ['/', '/main.js', '/style.css', '/vendor/leaflet.js', '/brands/aral.png']) assert.ok(files.includes(file), file);
+  // Seine eigene Kopie verwaltet der Browser.
+  assert.ok(!files.includes('/sw.js'));
+  for (const file of files) assert.equal((await get(file)).status, 200, file);
+});
+
+test('Texte kommen gepackt an, Bilder nicht', async (t) => {
+  const get = await start(t);
+  const encoding = async (path, accept = 'gzip, br') => (await get(path, 'GET', { 'Accept-Encoding': accept })).headers.get('Content-Encoding');
+  assert.equal(await encoding('/'), 'gzip');
+  assert.equal(await encoding(LIST), 'gzip');
+  assert.equal(await encoding('/icon-192.png'), null);
+  assert.equal(await encoding('/', 'identity'), null);
+  assert.match((await get('/')).text, /^<!doctype html>/);
+});
+
 test('ohne Schlüssel: Beispieldaten, die in Liste und Preisabfrage übereinstimmen', async (t) => {
   const api = upstream(() => assert.fail('darf nichts abrufen'));
   const get = await start(t, { fetch: api.fetch });
@@ -127,6 +196,11 @@ test('ohne Schlüssel: Beispieldaten, die in Liste und Preisabfrage übereinstim
   assert.equal(prices[first.id].e5, first.e5);
   const { sections } = (await get(`/api/history?id=${first.id}&fuel=e5&range=week`)).json();
   assert.equal(sections.at(-1).low, first.e5);
+  // Was gerade geschlossen ist, hat nicht rund um die Uhr offen.
+  for (const { id, isOpen } of list.stations) {
+    const { wholeDay, openingTimes } = (await get(`/api/hours?id=${id}`)).json();
+    assert.ok(wholeDay ? isOpen : openingTimes.length, id);
+  }
   assert.equal((await get(WATCH, 'POST')).status, 200);
   assert.equal((await get(WATCH, 'DELETE')).status, 200);
 });
