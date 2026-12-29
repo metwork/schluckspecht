@@ -38,14 +38,14 @@ export function hoursChanges({ overrides }, now = Date.now()) {
     .map((text) => text.replace(/(\d\d:\d\d):\d\d/g, '$1').replaceAll(`.${new Date(now).getFullYear()}`, '.').replace(' - ', ' bis '));
 }
 
-function content(hours) {
+export function hoursContent(hours) {
   const rows = hoursRows(hours);
   return el(
     'div',
     {},
     rows.length
       ? el('dl', {}, ...rows.map(([days, times]) => el('div', {}, el('dt', {}, days), el('dd', {}, times))))
-      : el('p', {}, 'Tankerkönig nennt keine Öffnungszeiten.'),
+      : el('p', {}, 'Keine Öffnungszeiten angegeben.'),
     ...hoursChanges(hours).map((text) => el('p', { class: 'change' }, text)),
   );
 }
@@ -62,7 +62,7 @@ export function createHours(load) {
     asked = id;
     let next;
     try {
-      next = content(await load({ id }));
+      next = hoursContent(await load({ id }));
       known.set(id, next);
     } catch (failure) {
       next = known.get(id) ?? el('p', {}, failure.message);

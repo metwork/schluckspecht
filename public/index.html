@@ -59,12 +59,14 @@
       </div>
 
       <p id="demo" class="note" hidden>Erfundene Beispieldaten. Für echte Preise fehlt noch der Tankerkönig-Schlüssel.</p>
+      <p id="warning" class="note" role="status" hidden></p>
 
       <div class="filters">
         <fieldset class="segments" id="fuel">
           <legend class="sr">Kraftstoff</legend>
           <label><input type="radio" name="fuel" value="e5"><span><i>Super </i>E5</span></label>
           <label><input type="radio" name="fuel" value="e10"><span><i>Super </i>E10</span></label>
+          <label hidden><input type="radio" name="fuel" value="super95"><span>Super 95</span></label>
           <label><input type="radio" name="fuel" value="diesel">Diesel</label>
         </fieldset>
         <label id="radius" title="Umkreis">
@@ -72,7 +74,14 @@
           <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
           <select aria-label="Umkreis"></select>
         </label>
+        <fieldset class="segments small" id="country" hidden>
+          <legend class="sr">Land</legend>
+          <label><input type="radio" name="country" value="" checked>Alle</label>
+          <label><input type="radio" name="country" value="DE">Deutschland</label>
+          <label><input type="radio" name="country" value="AT">Österreich</label>
+        </fieldset>
       </div>
+      <p id="coverage" hidden></p>
 
       <section id="places-area" aria-labelledby="places-title">
         <h2 id="places-title">Orte</h2>
@@ -100,7 +109,9 @@
       <p id="tip" hidden><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Auch Orte lassen sich merken, mit dem Stern neben dem Ortsnamen in der Übersicht.</p>
 
       <footer>
-        <p>Preise: <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0. Alle Angaben ohne Gewähr.</p>
+        <p>Deutschland · <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0</p>
+        <p>Österreich · <a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control Spritpreisrechner</a></p>
+        <p>Alle Angaben ohne Gewähr.</p>
         <p id="version"></p>
       </footer>
     </div>
@@ -118,7 +129,7 @@
       <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <form id="search">
-      <input id="query" type="search" placeholder="Ort, Straße oder PLZ" aria-label="Ort, Straße oder Postleitzahl" autocomplete="off" enterkeyhint="search">
+      <input id="query" type="search" placeholder="Ort oder PLZ in DE oder AT" aria-label="Ort, Straße oder Postleitzahl in Deutschland oder Österreich" autocomplete="off" enterkeyhint="search">
       <button type="submit" class="primary">Suchen</button>
     </form>
     <p id="search-message" role="alert"></p>
@@ -138,7 +149,7 @@
       <input id="save-name" placeholder="z. B. Zuhause" aria-label="Name" maxlength="40" required autocomplete="off" enterkeyhint="done">
       <button type="submit" class="primary" id="save-button"></button>
     </form>
-    <p class="facts">Zum Ort gehört auch der Umkreis, den du neben der Sorte einstellst. Für den Verlauf fragt der Server alle 15 Minuten die Preise bis 25 km ab.</p>
+    <p class="facts">Zum Ort gehört auch der gewählte Umkreis. Für den Verlauf fragt der Server alle 15 Minuten Preise ab. In Österreich sind nur ausgewählte Preise verfügbar.</p>
     <button type="button" class="ghost" id="forget-place">Nicht mehr merken</button>
   </dialog>
 

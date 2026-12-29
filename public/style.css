@@ -89,8 +89,14 @@ nav button[aria-current='true'] { background: var(--sun); color: var(--on-sun); 
 /* Die Fläche zum Tippen reicht über den kleinen Umschalter hinaus. */
 .segments.small input { inset: -7px 0; height: calc(100% + 14px); }
 
-.filters { display: flex; gap: 8px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+#country { flex-basis: 100%; }
+#country label { padding: 0 4px; }
+#coverage, .source { color: var(--dim); font-size: 13px; line-height: 1.4; }
+#coverage { margin: -4px 4px 0; }
+.source { margin-top: 8px; }
 #fuel { flex: 1; }
+#fuel.mixed i { display: none; }
 #fuel label { padding: 0 2px; }
 #fuel i { font-style: normal; }
 /* Die Auswahl selbst ist unsichtbar. Unter 16 Pixeln Schrift würde das iPhone hineinzoomen. */
@@ -173,6 +179,10 @@ h1 button .icon { width: 24px; height: 24px; margin-top: 4px; color: var(--accen
 .row.active { background: var(--soft); }
 .row small { display: block; margin-top: 2px; overflow: hidden; color: var(--dim); font-size: 13px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.brand-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.country { display: inline-block; flex: none; border-radius: 5px; background: var(--soft); color: var(--accent); padding: 2px 5px; font-size: 11px; line-height: 1.25; vertical-align: middle; font-weight: 700; letter-spacing: .3px; }
+:is(.facts, .dialog-head) .country { margin-left: 7px; }
+#hero .country { background: #ffffff24; color: #fff; }
 .name .icon { width: 14px; height: 14px; fill: var(--sun); stroke: #d99a14; }
 .cost { text-align: right; }
 .cost .price { font-size: 21px; }
@@ -202,7 +212,7 @@ footer { padding: 4px 6px; color: var(--dim); font-size: 12px; }
 .dialog-head p span { display: inline-block; }
 .close { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -10px 0 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); }
 /* Der Preismast der Tankstelle */
-.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 14px 0 12px; border-radius: 14px; background: var(--board); color: #fff; text-align: center; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 14px 0 12px; border-radius: 14px; background: var(--board); color: #fff; text-align: center; }
 .board div { padding: 11px 4px 13px; }
 .board div + div { box-shadow: -1px 0 #ffffff1f; }
 .board dt { margin-bottom: 7px; color: #b9c8cd; font-size: 13px; }
@@ -334,8 +344,8 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
   [data-view='map'] .map-area { position: fixed; inset: var(--top) 0 0; display: block; }
   [data-view='map'] .column > :not(.filters) { display: none; }
   [data-view='map'] .filters { position: fixed; top: calc(var(--top) + 10px); right: var(--right); left: var(--left); z-index: 2; }
-  [data-view='map'] :is(#fuel, #radius) { background: var(--card); box-shadow: var(--float); }
-  [data-view='map'] #fuel label:has(:checked) { background: var(--fill); color: #fff; }
+  [data-view='map'] :is(#fuel, #radius, #country) { background: var(--card); box-shadow: var(--float); }
+  [data-view='map'] .segments label:has(:checked) { background: var(--fill); color: #fff; }
   #map-card { --pad: 0px; bottom: calc(14px + env(safe-area-inset-bottom)); left: var(--left); }
   .leaflet-control-zoom { display: none; }
 
@@ -355,6 +365,8 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
   #toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
   #map-card { right: var(--right); bottom: calc(86px + env(safe-area-inset-bottom)); }
   #search-here { top: 70px; }
+  body:has(#country:not([hidden])) #search-here { top: 116px; }
+  body:has(#country:not([hidden])) .leaflet-top { top: 108px; }
   .leaflet-top { top: 62px; }
   .leaflet-control-attribution.leaflet-control-attribution { border-radius: 8px 0 0 8px; }
 }
@@ -398,5 +410,7 @@ form input { height: 46px; padding: 0 14px; border: 1px solid var(--line); borde
 /* Auf schmalen Handys muss "Super" weichen. */
 @media (max-width: 359px) {
   #fuel i, .trend { display: none; }
+  #fuel.mixed label { font-size: 12px; padding: 0; }
+  .filters:has(.mixed) #radius { padding: 0 6px; }
   .row:has(.trend) { grid-template-columns: 42px minmax(0, 1fr) 66px; }
 }

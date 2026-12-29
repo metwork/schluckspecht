@@ -1,6 +1,6 @@
 # Schluckspecht
 
-Spritpreise in der Umgebung, für den Eigengebrauch: Umkreissuche bis 25 km, Super E5, Super E10 und Diesel, Liste, Karte, Favoriten, Öffnungszeiten und Preisverlauf.
+Spritpreise in Deutschland und Österreich für den Eigengebrauch. Die App hat eine Umkreissuche bis 25 km, Liste, Karte, Favoriten, Öffnungszeiten und Preisverlauf.
 
 ## Starten
 
@@ -10,9 +10,9 @@ Benötigt wird [Node.js](https://nodejs.org) ab Version 22.16. Weitere Pakete m�
 npm start
 ```
 
-Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie erfundene Beispieldaten.
+Danach läuft die App auf <http://localhost:3000>. Ohne Tankerkönig-Schlüssel gibt es in Deutschland Beispieldaten. Österreich funktioniert unabhängig vom deutschen Schlüssel. Bei einer gemeinsamen Suche werden die Beispieldaten ausgeblendet.
 
-## Echte Preise
+## Deutsche Preise
 
 1. Kostenlosen API-Schlüssel auf <https://creativecommons.tankerkoenig.de> anfordern.
 2. `.env.example` nach `.env` kopieren und den Schlüssel bei `TANKERKOENIG_API_KEY` eintragen.
@@ -20,11 +20,20 @@ Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie
 
 `.env` wird von Git ignoriert. Der Schlüssel bleibt auf dem Server und wird nie an den Browser geschickt.
 
+## Österreich und Grenzgebiet
+
+Die Ortssuche findet Adressen und Postleitzahlen in beiden Ländern. Auch bei GPS und „Hier suchen“ prüft der Server anhand vereinfachter Landesgrenzen, welche Dienste für den Suchkreis infrage kommen. Die Entfernung zur Tankstelle entscheidet, ob sie in der Liste steht. Gibt es Treffer in beiden Ländern, kannst du zwischen „Alle“, „Deutschland“ und „Österreich“ wechseln.
+
+- Diesel lässt sich gemeinsam vergleichen. E-Control nennt für Super 95 keinen Ethanolanteil. Deshalb sind Super 95, E5 und E10 getrennte Sorten. Die App merkt sich die Sortenauswahl je Land.
+- E-Control liefert je Sorte bis zu zehn nahe Tankstellen und üblicherweise die fünf günstigsten Preise, bei Gleichstand auch mehr. Ein größerer Radius kann daher dieselben Treffer zeigen. Ein Strich steht für einen fehlenden Preis. Beim Vergleich mit österreichischen Preisen entfällt der Durchschnitt.
+- Zu einer gemerkten österreichischen Tankstelle speichert der Browser den ursprünglichen Suchpunkt auf drei Nachkommastellen gerundet. E-Control bietet keine Einzelabfrage. Wenn du die Favoriten öffnest, fragt der Server jeden dieser Suchpunkte einmal pro Sorte ab. Fehlt die Tankstelle in der neuen Auswahl, bleiben Adresse und Route verfügbar.
+- Die Anbindung setzt eine entsprechende Erlaubnis voraus. E-Control gibt den [Spritpreisrechner laut FAQ](https://www.e-control.at/spritpreisrechner) nicht allgemein für Drittangebote frei. Die Schnittstelle kann sich ändern.
+
 ## Preisverlauf
 
-Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Tankerkönig liefert keine alten Preise, darum schreibt der Server selbst mit, sobald ein API-Schlüssel eingetragen ist.
+Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Der Server zeichnet echte Preise ab der ersten Abfrage auf. Fehlt bei E-Control eine Preismeldung, kann der Verlauf Lücken haben. Vorhandene deutsche Verläufe bleiben beim Update erhalten.
 
-- Der Stern neben dem Ortsnamen merkt sich einen Ort als Favorit, höchstens zehn sind möglich. Um gemerkte Orte fragt der Server alle 15 Minuten die Preise ab, immer bis 25 km und auch dann, wenn niemand die App benutzt. Das kostet je Ort eine Abfrage, egal wie viele Tankstellen dort liegen.
+- Der Stern neben dem Ortsnamen merkt sich einen Ort als Favorit, höchstens zehn sind möglich. Um gemerkte Orte fragt der Server alle 15 Minuten die Preise ab, immer bis 25 km und auch dann, wenn niemand die App benutzt. Pro Ort braucht der Server für Deutschland eine Abfrage und für Österreich zwei.
 - An allen anderen Orten zeichnet er nur auf, was beim Benutzen der App geladen wird. Der Verlauf hat dort also Lücken.
 - Die Orte selbst speichert der Browser. Der Server hebt nur ihre auf etwa einen Kilometer gerundete Lage auf, ohne Namen. Nach 90 Tagen, in denen kein Gerät mit diesem Ort die App geöffnet hat, fragt er ihn nicht mehr ab.
 - Preise bleiben ein Jahr gespeichert. Bei 250 Tankstellen und 20 Preisänderungen am Tag sind das rund 170 MB.
@@ -52,7 +61,7 @@ Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf e
 
 Im Router gehören nur die Ports 80 und 443 von Caddy freigegeben, nicht dieser.
 
-Die App hat keine Anmeldung: Wer die Adresse kennt, kann sie benutzen. Damit niemand den API-Schlüssel aufbraucht, gehen in fünf Minuten höchstens 30 Abfragen nach Preisen und 15 nach Öffnungszeiten an Tankerkönig hinaus. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
+Die App hat keine Anmeldung. Wer die Adresse kennt, kann sie benutzen. In fünf Minuten gehen höchstens 30 Abfragen nach Preisen und 15 nach Öffnungszeiten an Tankerkönig sowie 30 Abfragen an E-Control hinaus. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
 
 Aktualisieren:
 
@@ -82,8 +91,8 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 - Die App sucht beim Öffnen immer am aktuellen Standort. Ohne ihn zeigt sie den Ort vom letzten Mal, denn Browser geben den Standort nur über HTTPS oder auf localhost frei und nur mit Erlaubnis.
 - Einen anderen Ort wählt ein Tipp auf den Ortsnamen. Er bleibt, bis die App neu startet oder eine halbe Stunde nicht zu sehen war. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
 - Der Umkreis steht neben der Sorte. Jeder gemerkte Ort hat seinen eigenen, überall sonst gilt der zuletzt gewählte. Bei den Favoriten steht zu jedem Ort der günstigste Preis in seinem Umkreis.
-- „Stand 14:32 Uhr“ heißt: Um diese Zeit hat der Server die Preise bei Tankerkönig abgeholt.
-- Gleiche Abfragen nach Preisen gehen höchstens alle 5 Minuten an Tankerkönig, nach Öffnungszeiten höchstens einmal am Tag. Dazwischen kommt die Antwort aus dem Zwischenspeicher.
+- „Stand 14:32 Uhr“ gibt die Abrufzeit der Preise an. Bei mehreren Quellen steht oben der älteste Abruf, in den Details der jeweilige Stand.
+- Der Server speichert die Ergebnisse der Preissuche fünf Minuten zwischen. Die Öffnungszeiten kommen bei E-Control gleich mit, bei Tankerkönig separat einmal am Tag.
 - Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.
 - Favoriten, also Tankstellen und Orte, und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.
 
@@ -105,7 +114,9 @@ Der Browser startet die App aus seiner Kopie, auch auf localhost. Damit er jede 
 
 ## Datenquellen
 
-- Preise: [Tankerkönig](https://creativecommons.tankerkoenig.de) / MTS-K
+- Deutsche Preise von [Tankerkönig](https://creativecommons.tankerkoenig.de) / MTS-K
+- Österreichische Preise vom [E-Control Spritpreisrechner](https://www.spritpreisrechner.at/)
+- Vereinfachte Landesgrenzen aus [Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) (Public Domain)
 - Karte und Ortssuche: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende
 - Kartenanzeige: [Leaflet](https://leafletjs.com) (liegt in `public/vendor`)
 - Namen und Logos der Tankstellen gehören ihren jeweiligen Inhabern.

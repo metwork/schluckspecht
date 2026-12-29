@@ -1,6 +1,6 @@
 // Die Karte mit Preisschildern. Leaflet kommt als globales `L` aus vendor/.
 import { el, priceNode } from './dom.js';
-import { brandOf } from './stations.js';
+import { brandOf, countryOf } from './stations.js';
 
 // So viel Platz braucht ein Preisschild. Was sich überlappt, wird zum Punkt.
 const PIN_WIDTH = 60;
@@ -33,7 +33,7 @@ export function createMap(container, { onSelect, onMove }) {
   // oben und unten, quer links. Siehe style.css.
   function padding() {
     if (container.clientWidth < document.documentElement.clientWidth) return { paddingTopLeft: [30, 40], paddingBottomRight: [30, 30] };
-    if (innerHeight > 480) return { paddingTopLeft: [16, 90], paddingBottomRight: [16, 175] };
+    if (innerHeight > 480) return { paddingTopLeft: [16, document.getElementById('country').hidden ? 90 : 136], paddingBottomRight: [16, 175] };
     return { paddingTopLeft: [350, 40], paddingBottomRight: [16, 16] };
   }
 
@@ -93,11 +93,11 @@ export function createMap(container, { onSelect, onMove }) {
       pins = stations.map((s) => {
         const marker = L.marker([s.lat, s.lng], {
           icon: L.divIcon({
-            className: `pin ${s.isOpen ? level(s) : 'closed'}`.trim(),
-            html: el('span', {}, priceNode(s[fuel])),
+            className: `pin ${s.isOpen === false ? 'closed' : level(s)}`.trim(),
+            html: el('span', {}, s[fuel] == null ? el('b', {}, countryOf(s)) : priceNode(s[fuel])),
             iconSize: null,
           }),
-          title: brandOf(s).name,
+          title: `${brandOf(s).name} · ${countryOf(s)}`,
           // Dieselben Tankstellen stehen bedienbar in der Liste.
           keyboard: false,
         });

@@ -36,28 +36,38 @@ export function createRecorder(file, now = Date.now) {
     ) WITHOUT ROWID;
     DROP TABLE IF EXISTS areas; -- Am 28.12.2026 richtete es sich noch nach den Suchen.
   `);
+  // Bestehende deutsche Verläufe behalten. Super 95 ist weder E5 noch E10.
+  for (const table of ['latest', 'earlier']) {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some((column) => column.name === 'super95')) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN super95 REAL`);
+    }
+  }
   const find = db.prepare('SELECT * FROM latest WHERE station = ?');
   const extend = db.prepare('UPDATE latest SET until = ? WHERE station = ?');
   const finish = db.prepare(
-    'INSERT OR REPLACE INTO earlier SELECT station, since, ?, e5, e10, diesel FROM latest WHERE station = ?',
+    'INSERT OR REPLACE INTO earlier SELECT station, since, ?, e5, e10, diesel, super95 FROM latest WHERE station = ?',
   );
-  const begin = db.prepare('INSERT OR REPLACE INTO latest VALUES (?, ?, ?, ?, ?, ?)');
+  const begin = db.prepare('INSERT OR REPLACE INTO latest VALUES (?, ?, ?, ?, ?, ?, ?)');
   let cleaned = 0;
 
   function record(stations) {
     const time = now();
     db.exec('BEGIN');
     try {
-      for (const { id, e5, e10, diesel } of stations) {
-        if (e5 == null && e10 == null && diesel == null) continue;
+      for (const { id, e5, e10, diesel, super95 = null } of stations) {
+        const empty = e5 == null && e10 == null && diesel == null && super95 == null;
+        // In Österreich können die Preise bei geöffneter Station aus der Auswahl
+        // fallen. Dann beginnt eine Lücke, auch wenn beide Sorten fehlen.
+        if (empty && !id.startsWith('at-')) continue;
         const last = find.get(id);
+        if (empty && !last) continue;
         const seamless = last && time - last.until <= GAP;
-        if (seamless && last.e5 === e5 && last.e10 === e10 && last.diesel === diesel) {
+        if (seamless && last.e5 === e5 && last.e10 === e10 && last.diesel === diesel && last.super95 === super95) {
           extend.run(time, id);
           continue;
         }
         if (last) finish.run(seamless ? time : last.until, id);
-        begin.run(id, time, time, e5, e10, diesel);
+        begin.run(id, time, time, e5, e10, diesel, super95);
       }
       db.exec('COMMIT');
     } catch (error) {

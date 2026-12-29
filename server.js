@@ -20,10 +20,10 @@ function openRecorder() {
   }
 }
 
-// Erfundene Preise muss niemand aufzeichnen.
-createApp({ apiKey, recorder: apiKey ? openRecorder() : undefined }).listen(port, host, () => {
+// Österreich liefert auch ohne deutschen API-Schlüssel echte Preise.
+createApp({ apiKey, recorder: openRecorder() }).listen(port, host, () => {
   console.log(`Schluckspecht läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
-  if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt: Es werden erfundene Beispieldaten angezeigt.');
+  if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt. In Deutschland laufen Beispieldaten, in Österreich echte Preise.');
 });
 
 // Als erster Prozess im Container beendet sich Node sonst nicht von selbst.

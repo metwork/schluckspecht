@@ -313,3 +313,97 @@ test('ohne Aufzeichnung gibt es trotzdem Preise', async (t) => {
   // Vergessen geht immer.
   assert.equal((await none(WATCH, 'DELETE')).status, 200);
 });
+
+const VIENNA = '/api/stations?lat=48.208&lng=16.373&radius=10';
+const BORDER = '/api/stations?lat=47.841&lng=12.981&radius=10';
+
+function austrianStation(url, id = 42, lat = 48.21, lng = 16.37) {
+  const fuelType = url.searchParams.get('fuelType');
+  return {
+    id, name: 'Test', open: true, location: { latitude: lat, longitude: lng },
+    prices: [{ fuelType, amount: fuelType === 'DIE' ? 1.61 : 1.73 }],
+  };
+}
+
+test('ohne deutschen Schlüssel gibt es in Wien echte Preise, Favoriten, Verlauf und Cache', async (t) => {
+  let time = 1000 * 24 * 60 * MINUTE;
+  const recorder = createRecorder(':memory:', () => time);
+  t.after(() => recorder.close());
+  const api = upstream((url) => Response.json([austrianStation(url), austrianStation(url, 43, 48.32)]));
+  const get = await start(t, { recorder, fetch: api.fetch, now: () => time });
+  const result = (await get(VIENNA)).json();
+  assert.equal(result.demo, false);
+  assert.equal(result.homeCountry, 'AT');
+  assert.deepEqual(result.countries, ['AT']);
+  assert.equal(result.stations.length, 1);
+  assert.equal(result.stations[0].super95, 1.73);
+  assert.equal((await get(VIENNA.replace('=10', '=25') + '&country=AT')).json().stations.length, 2);
+  assert.equal((await get(VIENNA.replace('stations', 'cheapest'))).json().stations[0].id, 'at-42');
+  time += MINUTE;
+  const history = (await get('/api/history?id=at-42&fuel=super95&range=day')).json();
+  assert.equal(history.sections[0].low, 1.73);
+  assert.equal(api.calls.length, 2);
+  assert.ok(api.calls.every((url) => url.hostname === 'api.e-control.at'));
+  assert.equal((await get('/api/watch?lat=48.208&lng=16.373', 'POST')).status, 200);
+  assert.equal(recorder.due().lat, 48.21);
+});
+
+test('Grenzsuche vergleicht Diesel und hält Benzinsorten und Zugangsdaten getrennt', async (t) => {
+  const api = upstream((url) => url.hostname === 'api.e-control.at'
+    ? Response.json([austrianStation(url, 1, 47.835, 13)])
+    : Response.json({ ok: true, stations: [{ ...station, lat: 47.84, lng: 12.98, diesel: 1.71 }] }));
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch });
+  const result = (await get(BORDER)).json();
+  assert.deepEqual(result.countries, ['DE', 'AT']);
+  assert.deepEqual(result.stations.map((s) => s.country), ['DE', 'AT']);
+  assert.equal(result.homeCountry, 'DE');
+  const best = (await get(BORDER.replace('stations', 'cheapest'))).json();
+  assert.deepEqual(best.stations.map((s) => s.id), ['a', 'at-1']);
+  assert.equal((await get(BORDER + '&country=AT')).json().stations.length, 1);
+  assert.equal((await get('/api/prices?ids=at-1')).status, 400);
+  assert.equal((await get('/api/hours?id=at-1')).status, 400);
+  assert.equal(api.calls.length, 3);
+  assert.ok(api.calls.filter((u) => u.hostname === 'api.e-control.at').every((url) => !url.href.includes(KEY)));
+});
+
+test('Grenzsuche bleibt bei Ausfall eines Landes verwendbar, ohne Schlüssel keine Demo-Preise daneben', async (t) => {
+  for (const failed of ['AT', 'DE', 'ohne Schlüssel']) {
+    const api = upstream((url) => {
+      const country = url.hostname === 'api.e-control.at' ? 'AT' : 'DE';
+      if (country === failed) return new Response('', { status: 503 });
+      return country === 'AT'
+        ? Response.json([austrianStation(url, 1, 47.835, 13)])
+        : Response.json({ ok: true, stations: [{ ...station, lat: 47.84, lng: 12.98 }] });
+    });
+    const get = await start(t, { apiKey: failed === 'ohne Schlüssel' ? '' : KEY, fetch: api.fetch });
+    const { stations, warning, demo } = (await get(BORDER)).json();
+    assert.equal(demo, false);
+    assert.ok(warning);
+    assert.deepEqual(stations.map((s) => s.country), [failed === 'AT' ? 'DE' : 'AT']);
+  }
+});
+
+test('E-Control hat ein eigenes Limit und liefert bei Ausfall den letzten Stand', async (t) => {
+  let time = 0;
+  const api = upstream((url, call) => {
+    if (url.hostname !== 'api.e-control.at') return Response.json({ ok: true, stations: [station] });
+    if (call > 2) return new Response('', { status: 503 });
+    return Response.json([austrianStation(url)]);
+  });
+  const get = await start(t, { apiKey: KEY, fetch: api.fetch, now: () => time });
+  await get(VIENNA);
+  time += 6 * MINUTE;
+  const old = (await get(VIENNA)).json();
+  assert.equal(old.stale, true);
+  assert.equal(old.stations[0].time, 0);
+  for (let i = 0; i < 16; i++) await get(VIENNA.replace('16.373', String(16.4 + i / 100)));
+  assert.equal(api.calls.length, 32);
+  assert.equal((await get(LIST)).status, 200);
+});
+
+test('Ortsnamen und Postleitzahlen werden in beiden Ländern gesucht', async (t) => {
+  const api = upstream(() => Response.json([{ display_name: 'Salzburg, Österreich', lat: '47.8', lon: '13.04' }]));
+  const get = await start(t, { fetch: api.fetch });
+  assert.equal((await get('/api/places?q=5020')).json().places[0].name, 'Salzburg, Österreich');
+  assert.equal(api.calls[0].searchParams.get('countrycodes'), 'de,at');
+});

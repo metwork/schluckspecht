@@ -165,7 +165,7 @@ export function createChart({ load, range, onRange }) {
     // `time` ist der Stand der Preise: Mit neuen Preisen lädt auch der Verlauf neu.
     // Bis dahin bleibt der alte stehen, aber nie der einer anderen Tankstelle.
     show(id, fuel, time) {
-      if (id !== shown.id) body.replaceChildren();
+      if (id !== shown.id || fuel !== shown.fuel) body.replaceChildren();
       shown = { id, fuel, time };
       update();
       return node;

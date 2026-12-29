@@ -1,5 +1,10 @@
 // Rechnen und Benennen rund um Tankstellen, ohne Zugriff auf die Seite.
-export const FUELS = { e5: 'Super E5', e10: 'Super E10', diesel: 'Diesel' };
+export const FUELS = { e5: 'Super E5', e10: 'Super E10', super95: 'Super 95', diesel: 'Diesel' };
+export const FUELS_BY_COUNTRY = { DE: ['e5', 'e10', 'diesel'], AT: ['super95', 'diesel'] };
+
+// Ältere Favoriten haben kein Land und stammen immer von Tankerkönig.
+export const countryOf = (s) => s.country ?? 'DE';
+export const supports = (s, fuel) => FUELS_BY_COUNTRY[countryOf(s)].includes(fuel);
 
 export function distanceKm(a, b) {
   const rad = Math.PI / 180;
@@ -9,12 +14,12 @@ export function distanceKm(a, b) {
   return 12742 * Math.asin(Math.sqrt(h));
 }
 
-const hasPrice = (station, fuel) => station.isOpen && station[fuel] != null;
+const hasPrice = (station, fuel) => station.isOpen === true && station[fuel] != null;
 
 // Geöffnete zuerst, dann nach Preis, bei gleichem Preis die nähere.
 const byPrice = (fuel) => (a, b) =>
   hasPrice(b, fuel) - hasPrice(a, fuel) ||
-  b.isOpen - a.isOpen ||
+  Number(a.isOpen === false) - Number(b.isOpen === false) ||
   (a[fuel] ?? Infinity) - (b[fuel] ?? Infinity) ||
   a.distance - b.distance;
 
@@ -32,7 +37,8 @@ export function comparePrices(stations, fuel) {
   const span = Math.max(open.at(-1)[fuel] - min, 0.06);
   return {
     best: open[0],
-    average: open.reduce((sum, s) => sum + s[fuel], 0) / open.length,
+    // E-Control nennt vor allem die günstigen Preise. Der Schnitt wäre verzerrt.
+    average: open.some((s) => s.country === 'AT') ? null : open.reduce((sum, s) => sum + s[fuel], 0) / open.length,
     level(station) {
       if (!hasPrice(station, fuel)) return '';
       const position = (station[fuel] - min) / span;
@@ -110,4 +116,5 @@ export function tidy(text) {
 }
 
 export const streetOf = (s) => [tidy(s.street), (s.houseNumber ?? '').trim()].filter(Boolean).join(' ');
-export const cityOf = (s) => [s.postCode && String(s.postCode).padStart(5, '0'), tidy(s.place)].filter(Boolean).join(' ');
+export const cityOf = (s) =>
+  [s.postCode && String(s.postCode).padStart(s.country === 'AT' ? 4 : 5, '0'), tidy(s.place)].filter(Boolean).join(' ');

@@ -1,8 +1,13 @@
 // Bausteine, die Tankstellen zeigen. Sie merken sich nichts, alles kommt als Argument.
 import { el, icon, logoNode, priceNode } from './dom.js';
-import { asOf, brandOf, cents, cityOf, FUELS, kilometers, streetOf } from './stations.js';
+import { asOf, brandOf, cents, cityOf, countryOf, FUELS, FUELS_BY_COUNTRY, kilometers, streetOf, supports } from './stations.js';
 
 const button = (className, label, onclick) => el('button', { type: 'button', class: className, onclick }, label);
+
+function badge(s) {
+  const country = countryOf(s);
+  return el('span', { class: 'country', title: country === 'AT' ? 'Österreich' : 'Deutschland' }, country);
+}
 
 const routeLink = (s) =>
   el(
@@ -20,13 +25,13 @@ const routeLink = (s) =>
 
 // Die große Karte zeigt die günstigste Tankstelle ...
 export function bestStation(s, { fuel, average, onOpen }) {
-  const saving = Math.round((average - s[fuel]) * 100);
+  const saving = average == null ? 0 : Math.round((average - s[fuel]) * 100);
   return [
     priceNode(s[fuel]),
     // Das sagt der Specht.
     saving > 0 && el('p', { class: 'bubble' }, `${saving} ct unterm Schnitt`),
     el('p', { class: 'where' }, el('b', {}, brandOf(s).name), streetOf(s)),
-    el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt`),
+    el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt`, s.showCountry && badge(s)),
     el('div', { class: 'actions' }, routeLink(s), button('ghost', 'Details', onOpen)),
   ].filter(Boolean);
 }
@@ -71,15 +76,17 @@ export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
 export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
   const difference = extra(s, fuel, best);
   const [closed, same] = trend ? ['zu', 'günstig'] : ['geschlossen', 'am günstigsten'];
-  const lines = trend ? [[streetOf(s)], [kilometers(s.distance)]] : [[!s.isOpen && closed, kilometers(s.distance), streetOf(s)]];
+  const address = streetOf(s) || cityOf(s);
+  const lines = trend ? [[address], [kilometers(s.distance)]] : [[s.isOpen === false && closed, kilometers(s.distance), address]];
+  const alternative = s.country === 'AT' ? 'Super 95' : 'E5 / E10';
   return el(
     'button',
-    { type: 'button', class: s.isOpen ? 'row' : 'row closed', 'data-id': s.id, onclick: onOpen },
+    { type: 'button', class: s.isOpen === false ? 'row closed' : 'row', 'data-id': s.id, onclick: onOpen },
     logoNode(s),
     el(
       'span',
       { class: 'what' },
-      el('span', { class: 'name' }, brandOf(s).name, favorite && icon('star')),
+      el('span', { class: 'name' }, el('span', { class: 'brand-name' }, brandOf(s).name), s.showCountry && badge(s), favorite && icon('star')),
       ...lines.map((line) => el('small', {}, line.filter(Boolean).join(' · '))),
     ),
     trend,
@@ -88,7 +95,8 @@ export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
       { class: 'cost' },
       priceNode(s[fuel]),
       difference != null && el('small', { class: level(s) || null }, difference ? `+${cents(difference)}` : same),
-      trend && !s.isOpen && el('small', {}, closed),
+      !supports(s, fuel) && el('small', {}, alternative),
+      trend && s.isOpen === false && el('small', {}, closed),
     ),
   );
 }
@@ -102,22 +110,26 @@ export function details(s, { fuel, favorite, hours, chart, onFavorite, onClose }
       'div',
       { class: 'dialog-head' },
       logoNode(s),
-      el('div', {}, el('h2', { tabindex: '-1' }, brandOf(s).name), el('p', {}, streetOf(s), streetOf(s) && ', ', el('span', {}, cityOf(s)))),
+      el('div', {}, el('h2', { tabindex: '-1' }, brandOf(s).name),
+        el('p', {}, streetOf(s), streetOf(s) && cityOf(s) && ', ', el('span', {}, cityOf(s), s.showCountry && badge(s)))),
       el('button', { type: 'button', class: 'close', 'aria-label': 'Schließen', onclick: onClose }, icon('close')),
     ),
     el(
       'dl',
       { class: 'board' },
-      ...Object.entries(FUELS).map(([key, name]) =>
-        el('div', { class: key === fuel ? 'active' : null }, el('dt', {}, name), el('dd', {}, priceNode(s[key]))),
+      ...FUELS_BY_COUNTRY[countryOf(s)].map((key) =>
+        el('div', { class: key === fuel ? 'active' : null }, el('dt', {}, FUELS[key]), el('dd', {}, priceNode(s[key]))),
       ),
     ),
-    el('p', { class: s.stale ? 'facts stale' : 'facts' }, el('span', {}, asOf(s)), el('span', {}, `${kilometers(s.distance)} entfernt`)),
+    el('p', { class: s.stale ? 'facts stale' : 'facts' }, el('span', {}, s.unavailable ? 'Keine aktuelle Meldung' : asOf(s)), el('span', {}, `${kilometers(s.distance)} entfernt`)),
+    s.country === 'AT' && el('p', { class: 'source' },
+      el('a', { href: 'https://www.spritpreisrechner.at/', target: '_blank', rel: 'noopener' }, 'E-Control'),
+      ' · ', s.super95 == null || s.diesel == null ? 'Ein Strich bedeutet, dass kein Preis vorliegt.' : 'Spritpreisrechner Österreich'),
     el(
       'section',
       { class: 'hours', 'aria-label': 'Öffnungszeiten' },
       el('h3', {}, 'Öffnungszeiten'),
-      el('p', { class: s.isOpen ? 'state open' : 'state' }, s.isOpen ? 'jetzt geöffnet' : 'gerade geschlossen'),
+      s.isOpen != null && el('p', { class: s.isOpen ? 'state open' : 'state' }, s.isOpen ? 'jetzt geöffnet' : 'gerade geschlossen'),
       hours,
     ),
     chart,

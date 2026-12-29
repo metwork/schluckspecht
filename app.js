@@ -3,7 +3,9 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { fetchAustria } from './austria.js';
 import { createCache } from './cache.js';
+import { countries, inAustria } from './countries.js';
 import { demoHistory, demoHours, demoPrices, demoStations } from './demo.js';
 import { createLimit } from './limit.js';
 import { extremes, RANGES, sections, timeFrame } from './public/history.js';
@@ -16,6 +18,7 @@ const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const STATION_ID = /^[\w-]{1,40}$/;
+const austrian = (id) => id.startsWith('at-');
 const IDS_PER_REQUEST = 10; // Grenze von prices.php
 const MAX_IDS = 50;
 // Die App ist ohne Anmeldung erreichbar. Mehr Abfragen gehen in fünf Minuten nicht
@@ -74,6 +77,8 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   const priceCache = createCache({ ttl: 5 * MINUTE, now });
   const placeCache = createCache({ ttl: DAY, now });
   const hoursCache = createCache({ ttl: DAY, now });
+  const austriaCache = createCache({ ttl: 5 * MINUTE, now });
+  const austriaLimit = createLimit({ max: 30, span: 5 * MINUTE, now });
   const [priceLimit, hoursLimit, placeLimit] = ['prices', 'hours', 'places'].map((name) =>
     createLimit({ max: MAX_REQUESTS[name], span: 5 * MINUTE, now }),
   );
@@ -124,10 +129,11 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     }
   }
 
-  async function findStations(lat, lng) {
+  async function findGermany({ lat, lng }) {
     const data = await tankerkoenig('list.php', { lat, lng, rad: REACH, type: 'all', sort: 'dist' });
     const found = data.stations.map((s) => ({
       id: s.id,
+      country: 'DE',
       name: s.name,
       brand: s.brand,
       street: s.street,
@@ -140,7 +146,60 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       ...prices(s),
     }));
     remember((r) => r.record(found));
-    return found;
+    return { stations: found, missing: [] };
+  }
+
+  async function findAustria(place) {
+    const result = await fetchAustria(place, (url) => getJson(url, 'E-Control', austriaLimit));
+    result.stations = result.stations.filter((s) => distanceKm(place, s) <= REACH);
+    remember((r) => r.record(result.stations));
+    return result;
+  }
+
+  // Ein Ausfall auf einer Seite der Grenze lässt die andere Seite benutzbar.
+  // Auch eine gemerkte österreichische Tankstelle wird über ihren Suchort gefunden.
+  async function nearby(place, radius, onlyAustria = false) {
+    const { lat, lng } = place;
+    const { de, at } = countries(place, radius);
+    const key = `list:${lat}:${lng}`;
+    const requests = new Map();
+    if (de && !onlyAustria && apiKey) requests.set('DE', priceCache(key, () => findGermany(place)));
+    if (at) requests.set('AT', austriaCache(key, () => findAustria(place)));
+    if (!requests.size) {
+      if (onlyAustria) throw new HttpError(400, 'Der Suchort liegt außerhalb von Österreich und der Grenzregion.');
+      // Keine erfundenen deutschen Preise mit echten österreichischen mischen.
+      const time = now();
+      const stations = demoStations(lat, lng, radius, time).map((s) => ({ ...s, distance: distanceKm(place, s) }));
+      return { demo: true, time, stale: false, stations };
+    }
+
+    const results = await Promise.allSettled(requests.values());
+    if (results.every((r) => r.status === 'rejected')) throw results[0].reason;
+    const found = [];
+    const warnings = [];
+    if (de && !apiKey && !onlyAustria) warnings.push('Deutsche Preise fehlen ohne Tankerkönig-Schlüssel.');
+    let time = now();
+    let stale = false;
+    for (const [i, country] of [...requests.keys()].entries()) {
+      const result = results[i];
+      if (result.status === 'rejected') {
+        warnings.push(`${country === 'AT' ? 'E-Control' : 'Tankerkönig'} ist gerade nicht erreichbar.`);
+        continue;
+      }
+      const source = result.value;
+      time = Math.min(time, source.time);
+      stale ||= source.stale;
+      for (const fuel of source.value.missing) warnings.push(`E-Control liefert gerade keine Daten für ${FUELS[fuel]}.`);
+      for (const station of source.value.stations) {
+        const distance = distanceKm(place, station);
+        if (distance <= radius) found.push({ ...station, distance, time: source.time, stale: source.stale });
+      }
+    }
+    return {
+      demo: false, time, stale, stations: found,
+      ...(at && { countries: [...requests.keys()], homeCountry: inAustria(place) ? 'AT' : 'DE' }),
+      ...(warnings.length && { warning: warnings.join(' ') }),
+    };
   }
 
   async function stations(params) {
@@ -148,12 +207,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const lat = Number(numberParam(params, 'lat', -90, 90).toFixed(3));
     const lng = Number(numberParam(params, 'lng', -180, 180).toFixed(3));
     const radius = numberParam(params, 'radius', 1, REACH);
-    // Gefragt wird immer nach dem größten Umkreis. So kostet ein anderer keine neue Abfrage.
-    const { value, time, stale } = apiKey
-      ? await priceCache(`list:${lat}:${lng}`, () => findStations(lat, lng))
-      : { value: demoStations(lat, lng, radius, now()), time: now(), stale: false };
-    const found = value.map((s) => ({ ...s, distance: distanceKm({ lat, lng }, s) })).filter((s) => s.distance <= radius);
-    return { demo: !apiKey, time, stale, stations: found };
+    return nearby({ lat, lng }, radius, params.get('country') === 'AT');
   }
 
   // Für die gemerkten Orte bei den Favoriten genügt je Sorte die günstigste.
@@ -165,7 +219,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
 
   async function pricesById(params) {
     const ids = [...new Set((params.get('ids') ?? '').split(',').filter(Boolean))].sort();
-    if (!ids.length || ids.length > MAX_IDS || ids.some((id) => !STATION_ID.test(id))) {
+    if (!ids.length || ids.length > MAX_IDS || ids.some((id) => !STATION_ID.test(id) || austrian(id))) {
       throw new HttpError(400, `Bitte 1 bis ${MAX_IDS} gültige Tankstellen angeben.`);
     }
     if (!apiKey) return { demo: true, time: now(), stale: false, prices: demoPrices(ids, now()) };
@@ -194,7 +248,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   // eine Abfrage je Tankstelle und Tag.
   async function hours(params) {
     const id = params.get('id') ?? '';
-    if (!STATION_ID.test(id)) throw new HttpError(400, 'Bitte eine gültige Tankstelle angeben.');
+    if (!STATION_ID.test(id) || austrian(id)) throw new HttpError(400, 'Bitte eine gültige deutsche Tankstelle angeben.');
     if (!apiKey) return demoHours(id);
     const { value } = await hoursCache(id, async () => {
       const { station } = await tankerkoenig('detail.php', { id }, hoursLimit);
@@ -216,10 +270,11 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     if (!STATION_ID.test(id) || !Object.hasOwn(FUELS, fuel) || !Object.hasOwn(RANGES, name)) {
       throw new HttpError(400, 'Bitte eine gültige Tankstelle, Sorte und Zeitspanne angeben.');
     }
-    if (apiKey) checkRecorder();
+    const real = apiKey || austrian(id);
+    if (real) checkRecorder();
     const range = RANGES[name];
     const frame = timeFrame(range, now());
-    const prices = apiKey ? recorder.read(id, fuel, frame.from) : demoHistory(id, fuel, frame.from, now());
+    const prices = real ? recorder.read(id, fuel, frame.from) : demoHistory(id, fuel, frame.from, now());
     return { ...frame, start: prices[0]?.[0], sections: sections(prices, range, frame), ...extremes(prices, frame) };
   }
 
@@ -230,7 +285,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   function watch(params) {
     const place = position(params);
     // Erfundene Preise muss niemand abfragen.
-    if (!apiKey) return {};
+    if (!apiKey && !countries(place, REACH).at) return {};
     checkRecorder();
     recorder.watch(place);
     return {};
@@ -245,10 +300,10 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   async function places(params) {
     const q = (params.get('q') ?? '').trim();
     if (q.length < 2 || q.length > 100) throw new HttpError(400, 'Bitte einen Ort oder eine Postleitzahl eingeben.');
-    const query = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'de', limit: '5', 'accept-language': 'de' });
+    const query = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'de,at', limit: '5', 'accept-language': 'de' });
     const result = await placeCache(q.toLowerCase(), async () => {
       const data = await getJson(`${NOMINATIM}?${query}`, 'Die Ortssuche', placeLimit);
-      // Gesucht wird nur in Deutschland, das muss nicht bei jedem Treffer stehen.
+      // Österreich bleibt zur Unterscheidung gleichnamiger Orte sichtbar.
       return data.map((p) => ({ name: p.display_name.replace(/, Deutschland$/, ''), lat: Number(p.lat), lng: Number(p.lon) }));
     });
     return { places: result.value };
@@ -313,13 +368,16 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     }
   });
 
-  if (apiKey && recorder) {
-    // Jede Minute höchstens ein Ort, auch wenn niemand die App benutzt. Er kostet
-    // eine Abfrage, egal wie viele Tankstellen es dort gibt.
+  if (recorder) {
+    // Jede Minute höchstens ein Ort. Für Deutschland genügt eine Abfrage,
+    // für Österreich braucht es je eine für Super 95 und Diesel.
     const timer = setInterval(async () => {
       try {
         const place = recorder.due();
-        if (place) await findStations(place.lat, place.lng);
+        if (place) {
+          const { de, at } = countries(place, REACH);
+          await Promise.all([de && apiKey && findGermany(place), at && findAustria(place)]);
+        }
       } catch (error) {
         console.error(`Preisverlauf: ${error.message}`);
       }

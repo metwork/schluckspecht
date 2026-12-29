@@ -1,9 +1,9 @@
 import { createChart } from './chart.js';
 import { $, el, icon } from './dom.js';
-import { createHours } from './hours.js';
+import { createHours, hoursContent } from './hours.js';
 import { createMap } from './map.js';
 import { currentPosition } from './position.js';
-import { asOf, comparePrices, distanceKm, FUELS, MAX_PLACES, sortStations, tidy } from './stations.js';
+import { asOf, comparePrices, countryOf, distanceKm, FUELS, FUELS_BY_COUNTRY, MAX_PLACES, REACH, sortStations, supports, tidy } from './stations.js';
 import { pullToClose, pullToRefresh } from './touch.js';
 import { createTrends } from './trend.js';
 import { keepCopy, renew } from './update.js';
@@ -47,6 +47,11 @@ const settings = {
   place: { name: 'Nürnberg', lat: 49.4521, lng: 11.0767 },
   ...load('settings', {}),
 };
+// Die bevorzugte Benzinsorte bleibt beim Grenzübertritt je Land erhalten.
+settings.atFuel ??= settings.fuel === 'diesel' ? 'diesel' : 'super95';
+let fuel = settings.fuel;
+let country = '';
+let chosenFuel = null;
 let favorites = load('favorites', []);
 // Orte aus älteren Versionen haben noch keinen Umkreis und behalten den, der bisher für alle galt.
 let savedPlaces = load('places', []).map((place) => ({ radius: settings.radius, ...place }));
@@ -78,10 +83,43 @@ const currentRadius = () => savedPlace()?.radius ?? settings.radius;
 // gar nicht mehr zur Liste gehört.
 function stations() {
   const { time, stale, stations: found = [] } = data[source()] ?? {};
-  return found.map((s) => ({ time, stale, ...s, distance: distanceKm(settings.place, s) }));
+  const showCountry = found.some((s) => s.country === 'AT');
+  return found.filter((s) => !country || countryOf(s) === country)
+    .map((s) => ({ time, stale, ...s, showCountry, distance: distanceKm(settings.place, s) }));
 }
 
 // ---------- Darstellung ----------
+function renderFilters() {
+  const result = data[source()];
+  const regions = new Set(result?.stations.map(countryOf));
+  for (const place of result?.cheapest?.values() ?? []) {
+    for (const code of place.countries ?? ['DE']) regions.add(code);
+  }
+  if (!regions.size) for (const code of result?.countries ?? ['DE']) regions.add(code);
+
+  const mixed = regions.size > 1;
+  $('country').hidden = !mixed || view === 'favorites';
+  if ($('country').hidden) country = '';
+  for (const input of document.querySelectorAll('[name="country"]')) input.checked = country === input.value;
+
+  const both = !country && mixed;
+  const local = country || (mixed ? result.homeCountry : [...regions][0]) || 'DE';
+  fuel = (both && chosenFuel) || (local === 'AT' ? settings.atFuel : settings.fuel);
+  $('fuel').classList.toggle('mixed', both);
+  for (const input of document.querySelectorAll('[name="fuel"]')) {
+    input.parentElement.hidden = !both && !FUELS_BY_COUNTRY[local].includes(input.value);
+    input.checked = input.value === fuel;
+  }
+
+  const coverage = $('coverage');
+  coverage.hidden = !regions.has('AT') || country === 'DE';
+  coverage.textContent = both && fuel !== 'diesel'
+    ? 'Österreich meldet Super 95 ohne Unterscheidung nach E5 und E10. Nur Diesel ist direkt vergleichbar.'
+    : 'E-Control zeigt je Sorte bis zu zehn nahe Tankstellen und nur die günstigsten Preise.';
+  $('warning').textContent = result?.warning ?? '';
+  $('warning').hidden = !result?.warning;
+}
+
 function renderHead(result) {
   const saved = savedPlace();
   const name = waiting ? HERE : (saved ?? settings.place).name;
@@ -111,22 +149,23 @@ function renderPlaces() {
   if ($('places-area').hidden) return;
   const cheapest = savedPlaces.map((place) => {
     const found = data.favorites?.cheapest.get(place)?.stations ?? [];
-    return comparePrices(found.map((s) => ({ ...s, distance: distanceKm(place, s) })), settings.fuel).best;
+    return comparePrices(found.map((s) => ({ ...s, distance: distanceKm(place, s) })), fuel).best;
   });
   const priced = cheapest.filter(Boolean);
-  const compared = priced.length > 1 ? comparePrices(priced, settings.fuel) : {};
+  const compared = priced.length > 1 ? comparePrices(priced, fuel) : {};
   const text = data.favorites ? 'Gerade kein Preis' : error ? '' : 'Preise werden geladen …';
   $('favorite-places').replaceChildren(
-    ...savedPlaces.map((place, i) => placeTile(place, cheapest[i], { ...compared, fuel: settings.fuel, text, onOpen: choose(place) })),
+    ...savedPlaces.map((place, i) => placeTile(place, cheapest[i], { ...compared, fuel, text, onOpen: choose(place) })),
   );
 }
 
 function heroContent(all, { best, average }) {
-  const fuel = FUELS[settings.fuel];
+  const name = FUELS[fuel];
   if (best) {
     return [
-      view === 'favorites' ? 'Deine günstigste Tankstelle' : `${fuel} am günstigsten`,
-      bestStation(best, { fuel: settings.fuel, average, onOpen: () => open(best) }),
+      view === 'favorites' ? 'Deine günstigste Tankstelle' :
+        all.some((s) => s.country === 'AT') ? `${name} · günstigste Meldung` : `${name} am günstigsten`,
+      bestStation(best, { fuel, average, onOpen: () => open(best) }),
     ];
   }
   if (error) return ['Das hat nicht geklappt', notice(error, 'Erneut versuchen', refresh)];
@@ -140,7 +179,8 @@ function heroContent(all, { best, average }) {
     return ['Standort wird bestimmt\u00a0…', notice('Gleich siehst du die Preise in deiner Nähe.', `${last} zeigen`, stayPut)];
   }
   if (!data[source()]) return ['Preise werden geladen\u00a0…', []];
-  if (all.length) return ['Gerade kein Preis', notice(`Keine geöffnete Tankstelle meldet einen Preis für ${fuel}.`)];
+  if (!all.length && data[source()].warning) return ['Keine Treffer verfügbar', notice('Die Suche ist unvollständig.', 'Erneut versuchen', refresh)];
+  if (all.length) return ['Gerade kein Preis', notice(`Keine geöffnete Tankstelle meldet einen Preis für ${name}.`)];
   const larger = RADII.find((radius) => radius > currentRadius());
   return [
     'Weit und breit nichts',
@@ -149,10 +189,11 @@ function heroContent(all, { best, average }) {
 }
 
 function render() {
+  renderFilters();
   const all = stations();
-  const compared = comparePrices(all, settings.fuel);
+  const compared = comparePrices(all, fuel);
   const { best, level } = compared;
-  const others = sortStations(all.filter((s) => s !== best), settings.fuel, settings.sort);
+  const others = sortStations(all.filter((s) => s !== best), fuel, settings.sort);
 
   document.body.dataset.view = view;
   for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-current', String(button.dataset.view === view));
@@ -176,11 +217,11 @@ function render() {
   if (!waiting || view === 'favorites') {
     map.show({
       // Was vorn steht, behält bei Platzmangel sein Preisschild.
-      stations: sortStations(all, settings.fuel, 'price'),
+      stations: sortStations(all, fuel, 'price'),
       place: settings.place,
       radius: currentRadius(),
       whole: view === 'favorites',
-      fuel: settings.fuel,
+      fuel,
       level: (s) => (s === best ? 'top' : level(s)),
     });
   }
@@ -189,28 +230,30 @@ function render() {
 
 const stationRow = (s, { best, level }) =>
   row(s, {
-    fuel: settings.fuel,
+    fuel,
     best,
     level,
     favorite: view !== 'favorites' && isFavorite(s),
-    trend: view === 'favorites' && trend(s.id, settings.fuel, s.time),
+    trend: view === 'favorites' && supports(s, fuel) && trend(s.id, fuel, s.time),
     onOpen: () => open(s),
   });
 
-const stationDetails = (s, onClose) =>
-  details(s, {
-    fuel: settings.fuel,
+function stationDetails(s, onClose) {
+  const grade = supports(s, fuel) ? fuel : s.country === 'AT' ? 'super95' : settings.fuel;
+  return details(s, {
+    fuel: grade,
     favorite: isFavorite(s),
-    hours: hours(s.id),
-    chart: chart.show(s.id, settings.fuel, s.time),
+    hours: s.country === 'AT' ? el('div', { class: 'hours-body' }, hoursContent(s.hours)) : hours(s.id),
+    chart: chart.show(s.id, grade, s.time),
     onFavorite: () => toggleFavorite(s),
     onClose,
   });
+}
 
 // Die Tankstelle auf der Karte und das Fenster auf dem Handy
 function renderSelection(reveal = false) {
   const all = stations();
-  const compared = comparePrices(all, settings.fuel);
+  const compared = comparePrices(all, fuel);
   // Aus den Favoriten entfernte Tankstellen fehlen in der Liste, bleiben aber offen.
   const current = (s) => s && (all.find((x) => x.id === s.id) ?? s);
 
@@ -255,7 +298,7 @@ function openSaveDialog() {
   }
   const place = saved ?? { ...settings.place, radius: settings.radius };
   // Die nächste Tankstelle verrät, wie es dort heißt.
-  const [nearest] = sortStations(stations(), settings.fuel, 'distance');
+  const [nearest] = sortStations(stations(), fuel, 'distance');
   $('save-title').textContent = saved ? 'Gemerkter Ort' : 'Ort merken';
   $('save-name').value = [HERE, LAST_SEEN, MAP_CENTER].includes(place.name) ? tidy(nearest?.place) : place.name;
   $('save-button').textContent = saved ? 'Umbenennen' : 'Merken';
@@ -313,15 +356,30 @@ const reportPlaces = () => Promise.all(savedPlaces.map(({ lat, lng }) => api('wa
 
 const around = ({ lat, lng }, radius) => ({ lat, lng, radius });
 
-async function fetchSavedStations() {
-  const { prices, ...rest } = await api('prices', { ids: favorites.map((f) => f.id).join(',') });
+async function fetchGermanFavorites(saved) {
+  const { prices, ...rest } = await api('prices', { ids: saved.map((f) => f.id).join(',') });
   return {
     ...rest,
-    stations: favorites.map((f) => {
+    stations: saved.map((f) => {
       const { status, ...values } = { e5: null, e10: null, diesel: null, ...prices[f.id] };
-      return { ...f, ...values, isOpen: status === 'open' };
+      return { ...f, ...values, isOpen: status === 'open' ? true : status === 'closed' ? false : null };
     }),
   };
+}
+
+// E-Control hat keine Einzelabfrage. Pro ursprünglichem Suchort genügt eine
+// Umkreissuche für alle dort gemerkten Stationen. Eine fehlende Meldung sagt
+// nichts über den Öffnungsstatus aus.
+async function fetchAustrianFavorites(saved) {
+  const { stations, ...rest } = await api('stations', { ...around(saved[0].origin, REACH), country: 'AT' });
+  return {
+    ...rest,
+    stations: saved.map((f) => ({ origin: f.origin, ...(stations.find((s) => s.id === f.id) ?? unavailable(f)) })),
+  };
+}
+
+function unavailable(f) {
+  return { ...f, isOpen: null, unavailable: true, e5: null, e10: null, super95: null, diesel: null };
 }
 
 // Die gemerkten Tankstellen und zu jedem gemerkten Ort die günstigsten. Klappt ein
@@ -329,15 +387,36 @@ async function fetchSavedStations() {
 async function fetchFavorites() {
   let failure;
   const places = savedPlaces.map(async (place) => [place, await api('cheapest', around(place, place.radius)).catch((e) => { failure = e; })]);
-  const own = favorites.length ? await fetchSavedStations() : null;
+  const groups = new Map();
+  for (const f of favorites) {
+    const key = f.country === 'AT' ? `${f.origin.lat}:${f.origin.lng}` : 'DE';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(f);
+  }
+  const own = await Promise.all([...groups.entries()].map(async ([key, saved]) => {
+    try {
+      return await (key === 'DE' ? fetchGermanFavorites(saved) : fetchAustrianFavorites(saved));
+    } catch (error) {
+      return { time: Date.now(), warning: error.message, stations: saved.map(unavailable) };
+    }
+  }));
   const cheapest = new Map((await Promise.all(places)).filter(([, result]) => result));
-  const results = [own, ...cheapest.values()].filter(Boolean);
+  const results = [...own, ...cheapest.values()];
   if (!results.length && failure) throw failure;
+  // Auch in den Favoriten nie Beispielpreise und echte Preise vergleichen.
+  const mixedDemo = results.some((r) => r.demo) && results.some((r) => !r.demo && r.stations.some((s) => s.country === 'AT'));
+  if (mixedDemo) {
+    for (const result of results) if (result.demo) result.stations = [];
+  }
+  const warnings = new Set(results.map((r) => r.warning).filter(Boolean));
+  if (failure) warnings.add(failure.message);
+  if (mixedDemo) warnings.add('Deutsche Beispieldaten sind neben echten Preisen ausgeblendet.');
   return {
-    demo: results.some((r) => r.demo),
+    demo: !mixedDemo && results.some((r) => r.demo),
+    warning: [...warnings].join(' '),
     time: Math.min(Date.now(), ...results.map((r) => r.time)),
     stale: results.some((r) => r.stale),
-    stations: (own?.stations ?? []).map((s) => ({ ...s, time: own.time, stale: own.stale })),
+    stations: own.flatMap((r) => r.stations.map((s) => ({ time: r.time, stale: r.stale, ...s }))),
     cheapest,
   };
 }
@@ -376,7 +455,15 @@ function toggleFavorite(s) {
     return;
   } else {
     const { id, name, brand, street, houseNumber, postCode, place, lat, lng } = s;
-    favorites = [...favorites, { id, name, brand, street, houseNumber, postCode, place, lat, lng }];
+    const entry = { id, name, brand, street, houseNumber, postCode, place, lat, lng };
+    if (s.country === 'AT') {
+      entry.country = 'AT';
+      entry.hours = s.hours;
+      entry.origin = s.origin ?? {
+        lat: Number(settings.place.lat.toFixed(3)), lng: Number(settings.place.lng.toFixed(3)),
+      };
+    }
+    favorites = [...favorites, entry];
   }
   save('favorites', favorites);
   if (view === 'favorites') {
@@ -439,6 +526,8 @@ function searchAgain() {
 
 function changePlace(place) {
   stopLocating();
+  country = '';
+  chosenFuel = null;
   settings.place = place;
   searchAgain();
 }
@@ -463,6 +552,7 @@ function setRadius(radius) {
 function setView(next) {
   if (next === view) return scrollTo({ top: 0, behavior: 'smooth' });
   if (view !== 'map') scroll[view] = scrollY;
+  if (next === 'favorites' || view === 'favorites') { country = ''; chosenFuel = null; }
   view = next;
   selected = 'auto';
   error = null;
@@ -538,7 +628,13 @@ async function searchPlace(event) {
 
 // ---------- Bedienung ----------
 for (const [name, change] of [
-  ['fuel', (value) => { settings.fuel = value; selected = 'auto'; }],
+  ['fuel', (value) => {
+    chosenFuel = value;
+    if (value !== 'super95') settings.fuel = value;
+    if (value === 'super95' || value === 'diesel') settings.atFuel = value;
+    selected = 'auto';
+  }],
+  ['country', (value) => { country = value; chosenFuel = null; selected = 'auto'; }],
   ['sort', (value) => { settings.sort = value; }],
 ]) {
   for (const input of document.querySelectorAll(`[name="${name}"]`)) {

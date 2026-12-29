@@ -103,10 +103,13 @@ test('Verlauf und gemerkte Orte überstehen einen Neustart', (t) => {
 
 test('eine Datei der ersten Fassung behält ihren Verlauf, gesuchte Gegenden verschwinden', (t) => {
   const file = tempFile(t);
-  createRecorder(file).close();
   const db = new DatabaseSync(file);
   t.after(() => db.close());
   db.exec(`
+    CREATE TABLE earlier (
+      station TEXT, since INTEGER, until INTEGER, e5 REAL, e10 REAL, diesel REAL,
+      PRIMARY KEY (station, since)
+    ) WITHOUT ROWID;
     INSERT INTO earlier VALUES ('a', ${1000 * DAY}, ${1000 * DAY + 5 * MINUTE}, 1.759, NULL, NULL);
     CREATE TABLE areas (lat REAL, lng REAL, days INTEGER, used INTEGER, asked INTEGER, PRIMARY KEY (lat, lng)) WITHOUT ROWID;
   `);
@@ -167,4 +170,21 @@ test('nach 90 Tagen ohne Meldung ist ein Ort vergessen, nach einem Jahr ein Prei
   clock.time += 276 * DAY;
   due();
   assert.deepEqual(read(), []);
+});
+
+test('fehlende österreichische Preise hinterlassen Lücken, auch wenn beide Sorten fehlen', (t) => {
+  let time = 0;
+  const recorder = createRecorder(':memory:', () => time);
+  t.after(() => recorder.close());
+  function save(super95, diesel) {
+    recorder.record([{ id: 'at-1', e5: null, e10: null, diesel, super95 }]);
+    time += MINUTE;
+  }
+  save(1.7, 1.6);
+  save(null, 1.6);
+  save(null, null);
+  save(1.7, 1.6);
+  assert.deepEqual(recorder.read('at-1', 'super95', 0), [[0, MINUTE, 1.7], [3 * MINUTE, 3 * MINUTE, 1.7]]);
+  assert.deepEqual(recorder.read('at-1', 'diesel', 0), [[0, 2 * MINUTE, 1.6], [3 * MINUTE, 3 * MINUTE, 1.6]]);
+  assert.deepEqual(recorder.read('at-1', 'e5', 0), []);
 });
