@@ -25,13 +25,16 @@ Danach läuft die App auf <http://localhost:3000>. Ohne Tankerkönig-Schlüssel 
 Die Ortssuche findet Adressen und Postleitzahlen in beiden Ländern. Auch bei GPS und „Hier suchen“ prüft der Server anhand vereinfachter Landesgrenzen, welche Dienste für den Suchkreis infrage kommen. Die Entfernung zur Tankstelle entscheidet, ob sie in der Liste steht. Gibt es Treffer in beiden Ländern, kannst du zwischen „Alle“, „Deutschland“ und „Österreich“ wechseln.
 
 - Diesel lässt sich gemeinsam vergleichen. E-Control nennt für Super 95 keinen Ethanolanteil. Deshalb sind Super 95, E5 und E10 getrennte Sorten. Die App merkt sich die Sortenauswahl je Land.
-- E-Control liefert je Sorte bis zu zehn nahe Tankstellen und üblicherweise die fünf günstigsten Preise, bei Gleichstand auch mehr. Ein größerer Radius kann daher dieselben Treffer zeigen. Ein Strich steht für einen fehlenden Preis. Beim Vergleich mit österreichischen Preisen entfällt der Durchschnitt.
-- Zu einer gemerkten österreichischen Tankstelle speichert der Browser den ursprünglichen Suchpunkt auf drei Nachkommastellen gerundet. E-Control bietet keine Einzelabfrage. Wenn du die Favoriten öffnest, fragt der Server jeden dieser Suchpunkte einmal pro Sorte ab. Fehlt die Tankstelle in der neuen Auswahl, bleiben Adresse und Route verfügbar.
+- Die erste Liste zeigt die Treffer am Suchpunkt. Anschließend sucht die App an weiteren Tankstellen im gewählten Umkreis nach fehlenden Diesel- und Super-95-Preisen. Die Entfernung bezieht sich immer auf den ursprünglichen Suchpunkt. Oben siehst du, wie viele österreichische Stationen einen Preis für die gewählte Sorte haben.
+- E-Control liefert pro Suchpunkt und Sorte bis zu zehn nahe Tankstellen und üblicherweise die fünf günstigsten Preise, bei Gleichstand auch mehr. Selbst direkt an der Tankstelle kann der Preis fehlen. Die Gesamtliste und die Preise können daher unvollständig bleiben. Ein Strich steht für eine fehlende Meldung. Beim Vergleich mit österreichischen Preisen entfällt der Durchschnitt.
+- Für weitere Standorte lädt der Server bei Bedarf den österreichischen Tankstellenbestand von OpenStreetMap über die Overpass API und speichert ihn eine Woche in `austria-osm.json` im Datenordner. Die Abfrage enthält keine persönlichen Suchorte. Bei einem Ausfall verwendet die App den letzten Bestand oder sucht nur mit E-Control.
+- Der Zusatz „Standort“ kennzeichnet Einträge aus OpenStreetMap ohne zugeordnete Preismeldung. Im Umkreis von 75 m um einen vorhandenen Eintrag blendet die App zusätzliche Standortmarkierungen aus. Preise und Verläufe führt sie ausschließlich anhand der E-Control-ID zusammen.
+- Bei österreichischen Favoriten merkt sich der Browser auch den ursprünglichen Suchpunkt auf drei Nachkommastellen gerundet. Beim Öffnen der Favoriten oder der Stationsdetails prüft die App fehlende Preise zusätzlich am Stationsstandort. Fehlt die Station in der Auswahl, bleiben Adresse und Route verfügbar.
 - Die Anbindung setzt eine entsprechende Erlaubnis voraus. E-Control gibt den [Spritpreisrechner laut FAQ](https://www.e-control.at/spritpreisrechner) nicht allgemein für Drittangebote frei. Die Schnittstelle kann sich ändern.
 
 ## Preisverlauf
 
-Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Der Server zeichnet echte Preise ab der ersten Abfrage auf. Fehlt bei E-Control eine Preismeldung, kann der Verlauf Lücken haben. Vorhandene deutsche Verläufe bleiben beim Update erhalten.
+Tankstellen mit Preisdaten zeigen ihren Preisverlauf für Tag, Woche, Monat und Jahr. Der Server zeichnet echte Preise ab der ersten Abfrage auf. Fehlt bei E-Control eine Preismeldung, kann der Verlauf Lücken haben. Vorhandene deutsche Verläufe bleiben beim Update erhalten.
 
 - Der Stern neben dem Ortsnamen merkt sich einen Ort als Favorit, höchstens zehn sind möglich. Um gemerkte Orte fragt der Server alle 15 Minuten die Preise ab, immer bis 25 km und auch dann, wenn niemand die App benutzt. Pro Ort braucht der Server für Deutschland eine Abfrage und für Österreich zwei.
 - An allen anderen Orten zeichnet er nur auf, was beim Benutzen der App geladen wird. Der Verlauf hat dort also Lücken.
@@ -61,7 +64,7 @@ Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf e
 
 Im Router gehören nur die Ports 80 und 443 von Caddy freigegeben, nicht dieser.
 
-Die App hat keine Anmeldung. Wer die Adresse kennt, kann sie benutzen. In fünf Minuten gehen höchstens 30 Abfragen nach Preisen und 15 nach Öffnungszeiten an Tankerkönig sowie 30 Abfragen an E-Control hinaus. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
+Die App hat keine Anmeldung. Wer die Adresse kennt, kann sie benutzen. In fünf Minuten gehen höchstens 30 Abfragen nach Preisen und 15 nach Öffnungszeiten an Tankerkönig sowie 30 Abfragen an E-Control hinaus. Davon verwendet der Server höchstens 20 für die automatische Erweiterung der österreichischen Suche. So bleiben Abfragen für Ortswechsel, Favoriten und Stationsdetails übrig. Suchmaschinen sind gebeten, die Seite nicht aufzunehmen.
 
 Aktualisieren:
 
@@ -117,6 +120,6 @@ Der Browser startet die App aus seiner Kopie, auch auf localhost. Damit er jede 
 - Deutsche Preise von [Tankerkönig](https://creativecommons.tankerkoenig.de) / MTS-K
 - Österreichische Preise vom [E-Control Spritpreisrechner](https://www.spritpreisrechner.at/)
 - Vereinfachte Landesgrenzen aus [Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) (Public Domain)
-- Karte und Ortssuche: © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende
+- Karte, Ortssuche und zusätzliche Standorte in Österreich von © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkenden (ODbL)
 - Kartenanzeige: [Leaflet](https://leafletjs.com) (liegt in `public/vendor`)
 - Namen und Logos der Tankstellen gehören ihren jeweiligen Inhabern.

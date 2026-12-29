@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createApp } from './app.js';
+import { createSites } from './austrian-sites.js';
 import { createRecorder } from './recorder.js';
 
 const envFile = path.join(import.meta.dirname, '.env');
@@ -21,7 +22,7 @@ function openRecorder() {
 }
 
 // Österreich liefert auch ohne deutschen API-Schlüssel echte Preise.
-createApp({ apiKey, recorder: openRecorder() }).listen(port, host, () => {
+createApp({ apiKey, recorder: openRecorder(), sites: createSites(dataDir) }).listen(port, host, () => {
   console.log(`Schluckspecht läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt. In Deutschland laufen Beispieldaten, in Österreich echte Preise.');
 });

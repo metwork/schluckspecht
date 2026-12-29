@@ -43,8 +43,8 @@ function station(s) {
   };
 }
 
-export async function fetchAustria({ lat, lng }, request) {
-  const types = Object.keys(TYPES);
+export async function fetchAustria({ lat, lng }, request, fuel) {
+  const types = Object.keys(TYPES).filter((type) => !fuel || TYPES[type] === fuel);
   const responses = await Promise.allSettled(types.map(async (fuelType) => {
     const params = new URLSearchParams({ latitude: lat, longitude: lng, fuelType, includeClosed: true });
     const data = await request(`${SEARCH}?${params}`);

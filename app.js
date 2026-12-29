@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { fetchAustria } from './austria.js';
+import { createAustriaSearch } from './austria-search.js';
 import { createCache } from './cache.js';
 import { countries, inAustria } from './countries.js';
 import { demoHistory, demoHours, demoPrices, demoStations } from './demo.js';
@@ -73,11 +73,10 @@ function numberParam(params, name, min, max) {
 const price = (value) => (typeof value === 'number' && value > 0 ? value : null);
 const prices = (source) => ({ e5: price(source.e5), e10: price(source.e10), diesel: price(source.diesel) });
 
-export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now, recorder } = {}) {
+export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now, recorder, sites = async () => [] } = {}) {
   const priceCache = createCache({ ttl: 5 * MINUTE, now });
   const placeCache = createCache({ ttl: DAY, now });
   const hoursCache = createCache({ ttl: DAY, now });
-  const austriaCache = createCache({ ttl: 5 * MINUTE, now });
   const austriaLimit = createLimit({ max: 30, span: 5 * MINUTE, now });
   const [priceLimit, hoursLimit, placeLimit] = ['prices', 'hours', 'places'].map((name) =>
     createLimit({ max: MAX_REQUESTS[name], span: 5 * MINUTE, now }),
@@ -149,22 +148,21 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return { stations: found, missing: [] };
   }
 
-  async function findAustria(place) {
-    const result = await fetchAustria(place, (url) => getJson(url, 'E-Control', austriaLimit));
-    result.stations = result.stations.filter((s) => distanceKm(place, s) <= REACH);
-    remember((r) => r.record(result.stations));
-    return result;
-  }
+  const findAustria = createAustriaSearch({
+    now, sites,
+    request: (url) => getJson(url, 'E-Control', austriaLimit),
+    record: (stations) => remember((r) => r.record(stations)),
+  });
 
   // Ein Ausfall auf einer Seite der Grenze lässt die andere Seite benutzbar.
   // Auch eine gemerkte österreichische Tankstelle wird über ihren Suchort gefunden.
-  async function nearby(place, radius, onlyAustria = false) {
+  async function nearby(place, radius, onlyAustria, options) {
     const { lat, lng } = place;
     const { de, at } = countries(place, radius);
     const key = `list:${lat}:${lng}`;
     const requests = new Map();
     if (de && !onlyAustria && apiKey) requests.set('DE', priceCache(key, () => findGermany(place)));
-    if (at) requests.set('AT', austriaCache(key, () => findAustria(place)));
+    if (at) requests.set('AT', findAustria(place, radius, options));
     if (!requests.size) {
       if (onlyAustria) throw new HttpError(400, 'Der Suchort liegt außerhalb von Österreich und der Grenzregion.');
       // Keine erfundenen deutschen Preise mit echten österreichischen mischen.
@@ -180,6 +178,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     if (de && !apiKey && !onlyAustria) warnings.push('Deutsche Preise fehlen ohne Tankerkönig-Schlüssel.');
     let time = now();
     let stale = false;
+    let coverage;
     for (const [i, country] of [...requests.keys()].entries()) {
       const result = results[i];
       if (result.status === 'rejected') {
@@ -187,17 +186,26 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
         continue;
       }
       const source = result.value;
+      if (country === 'AT' && !source.stale && !source.value.offline) {
+        const { more, limited, noCatalog } = source.value;
+        coverage = { more, limited, noCatalog };
+      }
       time = Math.min(time, source.time);
       stale ||= source.stale;
-      for (const fuel of source.value.missing) warnings.push(`E-Control liefert gerade keine Daten für ${FUELS[fuel]}.`);
+      if (source.value.offline) warnings.push('E-Control ist gerade nicht erreichbar. Es fehlen aktuelle Preise.');
+      else for (const fuel of source.value.missing) warnings.push(`E-Control liefert gerade keine Daten für ${FUELS[fuel]}.`);
       for (const station of source.value.stations) {
         const distance = distanceKm(place, station);
-        if (distance <= radius) found.push({ ...station, distance, time: source.time, stale: source.stale });
+        if (distance <= radius) {
+          time = Math.min(time, station.time ?? source.time);
+          found.push({ ...station, distance, time: station.time ?? source.time, stale: source.stale });
+        }
       }
     }
     return {
       demo: false, time, stale, stations: found,
       ...(at && { countries: [...requests.keys()], homeCountry: inAustria(place) ? 'AT' : 'DE' }),
+      ...(coverage && { coverage }),
       ...(warnings.length && { warning: warnings.join(' ') }),
     };
   }
@@ -207,7 +215,10 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const lat = Number(numberParam(params, 'lat', -90, 90).toFixed(3));
     const lng = Number(numberParam(params, 'lng', -180, 180).toFixed(3));
     const radius = numberParam(params, 'radius', 1, REACH);
-    return nearby({ lat, lng }, radius, params.get('country') === 'AT');
+    return nearby({ lat, lng }, radius, params.get('country') === 'AT', {
+      quick: params.get('quick') === '1',
+      preferred: params.get('fuel') === 'super95' ? 'super95' : 'diesel',
+    });
   }
 
   // Für die gemerkten Orte bei den Favoriten genügt je Sorte die günstigste.
@@ -376,7 +387,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
         const place = recorder.due();
         if (place) {
           const { de, at } = countries(place, REACH);
-          await Promise.all([de && apiKey && findGermany(place), at && findAustria(place)]);
+          await Promise.all([de && apiKey && findGermany(place), at && findAustria(place, REACH, { background: true })]);
         }
       } catch (error) {
         console.error(`Preisverlauf: ${error.message}`);

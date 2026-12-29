@@ -407,3 +407,140 @@ test('Ortsnamen und Postleitzahlen werden in beiden Ländern gesucht', async (t)
   assert.equal((await get('/api/places?q=5020')).json().places[0].name, 'Salzburg, Österreich');
   assert.equal(api.calls[0].searchParams.get('countrycodes'), 'de,at');
 });
+
+test('Österreich ergänzt die fehlende Sorte über die Stations-ID und behält den ursprünglichen Umkreis', async (t) => {
+  let time = 1000 * 24 * 60 * MINUTE;
+  const recorder = createRecorder(':memory:', () => time);
+  t.after(() => recorder.close());
+  const api = upstream((url) => {
+    const params = url.searchParams;
+    if (params.get('latitude') === '48.208') {
+      return Response.json(params.get('fuelType') === 'SUP' ? [austrianStation(url)] : []);
+    }
+    // Zwei direkt benachbarte Stationen, ein weiterer Treffer außerhalb des Suchkreises.
+    const rows = [austrianStation(url, 43, 48.2101), austrianStation(url, 44, 48.32)];
+    if (params.get('fuelType') === 'DIE') rows.push(austrianStation(url));
+    return Response.json(rows);
+  });
+  const get = await start(t, { recorder, fetch: api.fetch, now: () => time });
+  const initial = (await get(VIENNA + '&quick=1')).json();
+  assert.equal(initial.stations[0].super95, 1.73);
+  assert.equal(initial.stations[0].diesel, null);
+  assert.equal(api.calls.length, 2);
+  time += MINUTE;
+  const result = (await get(VIENNA + '&country=AT&fuel=diesel')).json();
+  assert.equal(result.coverage.more, false);
+  assert.equal(result.stations.length, 2);
+  assert.deepEqual(result.stations.map((s) => [s.id, s.super95, s.diesel]), [['at-42', 1.73, 1.61], ['at-43', 1.73, 1.61]]);
+  assert.equal(result.stations[0].distance, initial.stations[0].distance);
+  assert.equal(result.stations[0].time, initial.time);
+  assert.equal(result.stations[0].updated, time);
+  assert.equal(api.calls[2].searchParams.get('fuelType'), 'DIE');
+  assert.equal(api.calls[2].searchParams.get('latitude'), '48.21');
+  assert.equal((await get(VIENNA + '&quick=1')).json().stations[0].diesel, 1.61);
+  await get(VIENNA);
+  assert.equal(api.calls.length, 4);
+  time += MINUTE;
+  const history = (await get('/api/history?id=at-42&fuel=diesel&range=day')).json();
+  assert.equal(history.sections[0].low, 1.61);
+});
+
+test('Österreich nutzt Standorte außerhalb der ersten Treffer und überträgt keinen Nachbarpreis', async (t) => {
+  const sites = async () => [
+    { id: 'at-osm-way-1', osm: true, country: 'AT', lat: 48.25, lng: 16.37 },
+    { id: 'at-osm-way-2', osm: true, country: 'AT', lat: 48.32, lng: 16.37 },
+  ];
+  const api = upstream((url) => {
+    if (url.searchParams.get('latitude') === '48.208') return Response.json([]);
+    const id = url.searchParams.get('fuelType') === 'SUP' ? 100 : 101;
+    return Response.json([austrianStation(url, id, 48.25)]);
+  });
+  const get = await start(t, { sites, fetch: api.fetch });
+  const { stations, coverage } = (await get(VIENNA + '&fuel=super95')).json();
+  assert.equal(api.calls[2].searchParams.get('fuelType'), 'SUP');
+  assert.deepEqual(stations.map((s) => [s.id, s.super95, s.diesel]), [['at-100', 1.73, null], ['at-101', null, 1.61]]);
+  assert.ok(stations.every((s) => s.checked));
+  assert.deepEqual(coverage, { more: false, limited: false, noCatalog: false });
+  await get(VIENNA);
+  assert.equal(api.calls.length, 4);
+});
+
+test('Bei Ortswechsel verfällt jede österreichische Sorte fünf Minuten nach ihrer eigenen Meldung', async (t) => {
+  let time = 0;
+  const api = upstream((url) => {
+    const params = url.searchParams;
+    const fuel = params.get('longitude') === '16.373' ? 'SUP' : 'DIE';
+    return Response.json(params.get('fuelType') === fuel ? [austrianStation(url)] : []);
+  });
+  const get = await start(t, { fetch: api.fetch, now: () => time });
+  const quick = VIENNA + '&quick=1';
+  await get(quick);
+  time += 4 * MINUTE;
+  const next = quick.replace('16.373', '16.374');
+  assert.equal((await get(next)).json().stations[0].super95, 1.73);
+  time += MINUTE;
+  const fresh = (await get(next)).json().stations[0];
+  assert.equal(fresh.diesel, 1.61);
+  assert.equal(fresh.super95, null);
+  assert.equal(fresh.time, 4 * MINUTE);
+  assert.equal(api.calls.length, 4);
+});
+
+test('Zusatzsuche hält bei Drosselung an und behält die bisherigen Treffer', async (t) => {
+  const api = upstream((url, call) => call > 2 ? new Response('', { status: 429 })
+    : Response.json(call === 1 ? [austrianStation(url)] : []));
+  const get = await start(t, { fetch: api.fetch });
+  for (let i = 0; i < 2; i++) {
+    const result = (await get(VIENNA)).json();
+    assert.equal(result.coverage.limited, true);
+    assert.equal(result.coverage.more, false);
+    assert.equal(result.stations[0].super95, 1.73);
+    assert.equal(result.stations[0].diesel, null);
+  }
+  assert.equal(api.calls.length, 3);
+});
+
+test('Die erweiterte Suche lässt Abfragen für andere Orte frei und startet nach fünf Minuten wieder', async (t) => {
+  let time = 0;
+  const sites = async () => Array.from({ length: 30 }, (_, i) =>
+    ({ id: 'at-osm-node-' + i, osm: true, country: 'AT', lat: 48.2 + i / 500, lng: 16.37 }));
+  const api = upstream(() => Response.json([]));
+  const get = await start(t, { sites, fetch: api.fetch, now: () => time });
+  let result;
+  for (let i = 0; i < 15; i++) {
+    result = (await get(VIENNA)).json();
+    if (!result.coverage.more) break;
+  }
+  assert.ok(result.coverage.limited);
+  assert.equal(result.stations.length, 30);
+  assert.equal(api.calls.length, 22);
+  await get(VIENNA.replace('16.373', '16.38') + '&quick=1');
+  assert.equal(api.calls.length, 24);
+  time += 5 * MINUTE;
+  assert.equal((await get(VIENNA)).json().coverage.more, true);
+  assert.ok(api.calls.length > 26);
+});
+
+test('Bei Ausfall von E-Control sind reine Standorte gekennzeichnet und kommen ohne Preis zurück', async (t) => {
+  const api = upstream(() => new Response('', { status: 503 }));
+  const site = { id: 'at-osm-node-1', country: 'AT', osm: true, lat: 48.21, lng: 16.37, diesel: null, super95: null };
+  const get = await start(t, { fetch: api.fetch, sites: async () => [site] });
+  const result = (await get(VIENNA)).json();
+  assert.equal(result.stations[0].osm, true);
+  assert.equal(result.stations[0].diesel, null);
+  assert.match(result.warning, /E-Control/);
+  assert.equal(result.coverage, undefined);
+  assert.equal(api.calls.length, 2);
+});
+
+test('Parallele Geräte bekommen die gleichen österreichischen Nachmeldungen', async (t) => {
+  const api = upstream(async (url, call) => {
+    if (call === 2) return Response.json([]);
+    if (call > 2) await new Promise((resolve) => setTimeout(resolve, 50));
+    return Response.json([austrianStation(url)]);
+  });
+  const get = await start(t, { fetch: api.fetch });
+  const searches = await Promise.all([get(VIENNA), get(VIENNA)]);
+  assert.deepEqual(searches.map((r) => r.json().stations[0].diesel), [1.61, 1.61]);
+  assert.equal(api.calls.length, 3);
+});

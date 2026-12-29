@@ -94,6 +94,7 @@ export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
       'span',
       { class: 'cost' },
       priceNode(s[fuel]),
+      s.osm && supports(s, fuel) && el('small', {}, 'Standort'),
       difference != null && el('small', { class: level(s) || null }, difference ? `+${cents(difference)}` : same),
       !supports(s, fuel) && el('small', {}, alternative),
       trend && s.isOpen === false && el('small', {}, closed),
@@ -105,7 +106,7 @@ export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
 export function details(s, { fuel, favorite, hours, chart, onFavorite, onClose }) {
   return el(
     'div',
-    { class: 'station' },
+    { class: s.osm ? 'station location-only' : 'station' },
     el(
       'div',
       { class: 'dialog-head' },
@@ -114,15 +115,18 @@ export function details(s, { fuel, favorite, hours, chart, onFavorite, onClose }
         el('p', {}, streetOf(s), streetOf(s) && cityOf(s) && ', ', el('span', {}, cityOf(s), s.showCountry && badge(s)))),
       el('button', { type: 'button', class: 'close', 'aria-label': 'Schließen', onclick: onClose }, icon('close')),
     ),
-    el(
+    !s.osm && el(
       'dl',
       { class: 'board' },
       ...FUELS_BY_COUNTRY[countryOf(s)].map((key) =>
         el('div', { class: key === fuel ? 'active' : null }, el('dt', {}, FUELS[key]), el('dd', {}, priceNode(s[key]))),
       ),
     ),
-    el('p', { class: s.stale ? 'facts stale' : 'facts' }, el('span', {}, s.unavailable ? 'Keine aktuelle Meldung' : asOf(s)), el('span', {}, `${kilometers(s.distance)} entfernt`)),
-    s.country === 'AT' && el('p', { class: 'source' },
+    el('p', { class: s.stale ? 'facts stale' : 'facts' }, el('span', {}, s.osm ? 'Nur Standort' : s.unavailable ? 'Keine aktuelle Meldung' : asOf(s)), el('span', {}, `${kilometers(s.distance)} entfernt`)),
+    s.osm && el('p', { class: 'source' },
+      el('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap-Mitwirkende'),
+      ' · Zu diesem Standort ist keine eindeutige Preismeldung verfügbar.'),
+    !s.osm && s.country === 'AT' && el('p', { class: 'source' },
       el('a', { href: 'https://www.spritpreisrechner.at/', target: '_blank', rel: 'noopener' }, 'E-Control'),
       ' · ', s.super95 == null || s.diesel == null ? 'Ein Strich bedeutet, dass kein Preis vorliegt.' : 'Spritpreisrechner Österreich'),
     el(

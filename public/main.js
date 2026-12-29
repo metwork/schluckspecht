@@ -112,10 +112,19 @@ function renderFilters() {
   }
 
   const coverage = $('coverage');
-  coverage.hidden = !regions.has('AT') || country === 'DE';
-  coverage.textContent = both && fuel !== 'diesel'
-    ? 'Österreich meldet Super 95 ohne Unterscheidung nach E5 und E10. Nur Diesel ist direkt vergleichbar.'
-    : 'E-Control zeigt je Sorte bis zu zehn nahe Tankstellen und nur die günstigsten Preise.';
+  const at = result?.stations.filter((s) => s.country === 'AT') ?? [];
+  coverage.hidden = (!at.length && !result?.extending) || country === 'DE';
+  const grade = fuel === 'diesel' ? 'diesel' : 'super95';
+  const count = at.filter((s) => s[grade] != null).length;
+  const summary = both && !['diesel', 'super95'].includes(fuel)
+    ? 'Österreich meldet Super 95 ohne Unterscheidung nach E5 und E10.'
+    : `Österreich · ${count} von ${at.length} Stationen mit Preis für ${FUELS[grade]}.`;
+  let note = '';
+  if (result?.extending) note = 'Weitere Stationen und Preise werden geladen …';
+  else if (result?.coverage?.limited) note = 'Weitere Preisabfragen sind vorübergehend begrenzt.';
+  else if (result?.coverage?.noCatalog) note = 'Zusätzliche Standorte sind gerade nicht verfügbar.';
+  else if (count < at.length) note = 'E-Control zeigt nur ausgewählte Preise.';
+  coverage.textContent = [at.length ? summary : '', note].filter(Boolean).join(' ');
   $('warning').textContent = result?.warning ?? '';
   $('warning').hidden = !result?.warning;
 }
@@ -179,6 +188,7 @@ function heroContent(all, { best, average }) {
     return ['Standort wird bestimmt\u00a0…', notice('Gleich siehst du die Preise in deiner Nähe.', `${last} zeigen`, stayPut)];
   }
   if (!data[source()]) return ['Preise werden geladen\u00a0…', []];
+  if (data[source()].extending) return ['Suche im Umkreis …', notice('Weitere Preise werden abgefragt.')];
   if (!all.length && data[source()].warning) return ['Keine Treffer verfügbar', notice('Die Suche ist unvollständig.', 'Erneut versuchen', refresh)];
   if (all.length) return ['Gerade kein Preis', notice(`Keine geöffnete Tankstelle meldet einen Preis für ${name}.`)];
   const larger = RADII.find((radius) => radius > currentRadius());
@@ -234,7 +244,7 @@ const stationRow = (s, { best, level }) =>
     best,
     level,
     favorite: view !== 'favorites' && isFavorite(s),
-    trend: view === 'favorites' && supports(s, fuel) && trend(s.id, fuel, s.time),
+    trend: view === 'favorites' && !s.osm && supports(s, fuel) && trend(s.id, fuel, s.updated ?? s.time),
     onOpen: () => open(s),
   });
 
@@ -244,7 +254,7 @@ function stationDetails(s, onClose) {
     fuel: grade,
     favorite: isFavorite(s),
     hours: s.country === 'AT' ? el('div', { class: 'hours-body' }, hoursContent(s.hours)) : hours(s.id),
-    chart: chart.show(s.id, grade, s.time),
+    chart: !s.osm && chart.show(s.id, grade, s.updated ?? s.time),
     onFavorite: () => toggleFavorite(s),
     onClose,
   });
@@ -273,6 +283,7 @@ function renderSelection(reveal = false) {
 function select(station) {
   selected = station;
   renderSelection(true);
+  if (station) checkStation(station);
 }
 
 function open(station) {
@@ -281,6 +292,7 @@ function open(station) {
   renderSelection();
   $('station-dialog').showModal();
   $('station-dialog').querySelector('h2').focus();
+  checkStation(station);
 }
 
 function openPlaceDialog() {
@@ -367,15 +379,35 @@ async function fetchGermanFavorites(saved) {
   };
 }
 
-// E-Control hat keine Einzelabfrage. Pro ursprünglichem Suchort genügt eine
-// Umkreissuche für alle dort gemerkten Stationen. Eine fehlende Meldung sagt
-// nichts über den Öffnungsstatus aus.
+// In der Auswahl am Suchort kann genau die Sorte fehlen, für die die
+// Station selbst eine Meldung liefert. Immer über die ID zuordnen.
+async function atStation(s) {
+  const result = await api('stations', { ...around(s, 1), country: 'AT', quick: 1 });
+  return result.stations.find((station) => station.id === s.id);
+}
+
+async function checkStation(s) {
+  if (s.country !== 'AT' || s.osm || s.checked || (s.diesel != null && s.super95 != null)) return;
+  const result = data[source()];
+  const fresh = await atStation(s).catch(() => null);
+  if (!fresh || result !== data[source()]) return;
+  const row = result.stations.find((station) => station.id === s.id);
+  if (!row) return;
+  Object.assign(row, fresh, { unavailable: false });
+  render();
+}
+
 async function fetchAustrianFavorites(saved) {
-  const { stations, ...rest } = await api('stations', { ...around(saved[0].origin, REACH), country: 'AT' });
-  return {
-    ...rest,
-    stations: saved.map((f) => ({ origin: f.origin, ...(stations.find((s) => s.id === f.id) ?? unavailable(f)) })),
-  };
+  const { stations, ...rest } = await api('stations', { ...around(saved[0].origin, REACH), country: 'AT', quick: 1 });
+  const favorites = await Promise.all(saved.map(async (f) => {
+    if (f.osm) return f;
+    let current = stations.find((s) => s.id === f.id);
+    if (!current?.checked && (current?.diesel == null || current?.super95 == null)) {
+      current = await atStation(f).catch(() => null) ?? current;
+    }
+    return { origin: f.origin, ...(current ?? unavailable(f)) };
+  }));
+  return { ...rest, stations: favorites };
 }
 
 function unavailable(f) {
@@ -386,7 +418,7 @@ function unavailable(f) {
 // Ort nicht, fehlt auf seiner Kachel der Preis, der Rest steht trotzdem da.
 async function fetchFavorites() {
   let failure;
-  const places = savedPlaces.map(async (place) => [place, await api('cheapest', around(place, place.radius)).catch((e) => { failure = e; })]);
+  const places = savedPlaces.map(async (place) => [place, await api('cheapest', { ...around(place, place.radius), quick: 1 }).catch((e) => { failure = e; })]);
   const groups = new Map();
   for (const f of favorites) {
     const key = f.country === 'AT' ? `${f.origin.lat}:${f.origin.lng}` : 'DE';
@@ -433,9 +465,29 @@ async function refresh() {
   }
   reportPlaces().catch(() => {});
   try {
-    const result = target === 'favorites' ? await fetchFavorites() : await api('stations', around(settings.place, currentRadius()));
+    const params = around(settings.place, currentRadius());
+    const result = target === 'favorites' ? await fetchFavorites() : await api('stations', { ...params, quick: 1 });
     if (id !== requestId) return;
     data[target] = result;
+    if (result.coverage) {
+      result.extending = true;
+      try {
+        do {
+          render();
+          const next = await api('stations', { ...params, country: 'AT', fuel });
+          if (id !== requestId) return;
+          result.stations = [...result.stations.filter((s) => s.country !== 'AT'), ...next.stations];
+          result.coverage = next.coverage;
+          result.stale ||= next.stale;
+          result.time = Math.min(result.time, next.time);
+          if (next.warning && !result.warning?.includes(next.warning)) {
+            result.warning = [result.warning, next.warning].filter(Boolean).join(' ');
+          }
+        } while (result.coverage?.more && !document.hidden && target === source());
+      } finally {
+        result.extending = false;
+      }
+    }
     if (view === 'map' && !result.stations.length) toast(`Im Umkreis von ${currentRadius()} km gibt es keine Tankstelle.`);
   } catch (failure) {
     if (id !== requestId) return;
@@ -459,6 +511,7 @@ function toggleFavorite(s) {
     if (s.country === 'AT') {
       entry.country = 'AT';
       entry.hours = s.hours;
+      if (s.osm) entry.osm = true;
       entry.origin = s.origin ?? {
         lat: Number(settings.place.lat.toFixed(3)), lng: Number(settings.place.lng.toFixed(3)),
       };
@@ -558,7 +611,8 @@ function setView(next) {
   error = null;
   render();
   scrollTo(0, scroll[view] ?? 0);
-  if (Date.now() - (data[source()]?.time ?? 0) > MAX_AGE) refresh();
+  const result = data[source()];
+  if (Date.now() - (result?.time ?? 0) > MAX_AGE || (result?.coverage?.more && !result.extending)) refresh();
 }
 
 function setLocating(active) {
@@ -672,7 +726,11 @@ document.addEventListener('visibilitychange', () => {
     hiddenSince = Date.now();
     return;
   }
-  if (Date.now() - (data[source()]?.time ?? 0) <= MAX_AGE) return;
+  const result = data[source()];
+  if (Date.now() - (result?.time ?? 0) <= MAX_AGE) {
+    if (result?.coverage?.more && !result.extending) refresh();
+    return;
+  }
   // Einen selbst gewählten Ort verdrängt der Standort erst nach einer längeren Pause.
   const isNewVisit = Date.now() - hiddenSince > NEW_VISIT;
   if (!isDialogOpen() && (waiting || isNewVisit || isHere())) follow();
