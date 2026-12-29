@@ -51,6 +51,7 @@ function extra(s, fuel, best) {
 // die günstigste an allen gemerkten Orten.
 export function placeTile(name, s, { fuel, best, text, onOpen }) {
   const difference = extra(s, fuel, best);
+  const where = s ? [logoNode(s), el('span', {}, brandOf(s).name), ` · ${kilometers(s.distance)}`] : [el('span', {}, text)];
   return el(
     'li',
     {},
@@ -59,7 +60,7 @@ export function placeTile(name, s, { fuel, best, text, onOpen }) {
       { type: 'button', class: 'place', onclick: onOpen },
       el('span', { class: 'name' }, icon('star'), el('span', {}, name)),
       s && el('span', { class: 'cost' }, priceNode(s[fuel]), difference > 0 && el('small', {}, `+${cents(difference)}`)),
-      el('small', { class: 'where' }, s && logoNode(s), el('span', {}, s ? `${brandOf(s).name} · ${kilometers(s.distance)}` : text)),
+      el('small', { class: 'where' }, ...where),
     ),
   );
 }

@@ -131,12 +131,13 @@ h1 button .icon { width: 24px; height: 24px; margin-top: 4px; color: var(--accen
 #favorite-places li { flex: 1 1 138px; min-width: 0; container-type: inline-size; }
 /* Jeder Ort hat seinen eigenen kleinen Preismast. */
 .place { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px 14px; width: 100%; padding: 13px 15px 14px; border: 1px solid light-dark(transparent, var(--border)); border-radius: 19px; background: var(--board); color: #fff; text-align: left; }
-.place :is(.name, .where) span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place :is(.name, .where) > span:not(.logo) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .place .cost { display: flex; align-items: baseline; gap: 8px; }
 .place .cost .price { color: var(--sun); font-size: 30px; }
 .place small { color: #b9c8cd; font-size: 13px; }
-.place .where { display: flex; align-items: center; gap: 7px; min-height: 22px; }
-.place .logo { width: 22px; height: 22px; font-size: 9px; }
+/* Wird es eng, kürzt sich der Name der Tankstelle und nicht die Entfernung. */
+.place .where { display: flex; align-items: center; min-height: 22px; white-space: pre; }
+.place .logo { width: 22px; height: 22px; margin-right: 7px; font-size: 9px; }
 .place .logo.fit { padding: 2px; }
 .place .logo.square { padding: 4px; }
 @container (min-width: 260px) {
