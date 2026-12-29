@@ -48,7 +48,9 @@ const settings = {
   ...load('settings', {}),
 };
 let favorites = load('favorites', []);
-let savedPlaces = load('places', []);
+// Orte aus älteren Versionen haben noch keinen Umkreis und behalten den, der bisher für alle galt.
+let savedPlaces = load('places', []).map((place) => ({ radius: settings.radius, ...place }));
+save('places', savedPlaces);
 
 let view = 'list'; // oder 'map' (nur auf dem Handy) oder 'favorites'
 const data = { list: null, favorites: null };
@@ -68,7 +70,10 @@ const source = () => (view === 'favorites' ? 'favorites' : 'list');
 const isFavorite = (s) => favorites.some((f) => f.id === s.id);
 const isHere = () => [HERE, LAST_SEEN].includes(settings.place.name);
 const isDialogOpen = () => Boolean(document.querySelector('dialog[open]'));
-const savedPlace = () => savedPlaces.find((place) => distanceKm(place, settings.place) < SAME_PLACE);
+// Solange der Standort fehlt, steht noch kein Ort fest.
+const savedPlace = () => (waiting ? undefined : savedPlaces.find((place) => distanceKm(place, settings.place) < SAME_PLACE));
+// Jeder gemerkte Ort hat seinen eigenen Umkreis, überall sonst gilt der aus den Einstellungen.
+const currentRadius = () => savedPlace()?.radius ?? settings.radius;
 // Jede Tankstelle weiß, von wann ihr Preis ist. In den Details kann eine stehen, die
 // gar nicht mehr zur Liste gehört.
 function stations() {
@@ -78,7 +83,7 @@ function stations() {
 
 // ---------- Darstellung ----------
 function renderHead(result) {
-  const saved = waiting ? null : savedPlace();
+  const saved = savedPlace();
   const name = waiting ? HERE : (saved ?? settings.place).name;
   $('title').replaceChildren(
     view === 'favorites'
@@ -91,10 +96,10 @@ function renderHead(result) {
   $('status').textContent = result ? asOf(result) : '';
   $('status').classList.toggle('stale', Boolean(result?.stale));
   $('demo').hidden = !result?.demo;
-  $('radius').querySelector('span').textContent = `${settings.radius} km`;
-  $('radius').querySelector('select').value = settings.radius;
-  // Auf einzelne Tankstellen wirkt der Umkreis nicht.
-  $('radius').hidden = view === 'favorites' && !savedPlaces.length;
+  $('radius').querySelector('span').textContent = `${currentRadius()} km`;
+  $('radius').querySelector('select').value = currentRadius();
+  // Bei den Favoriten hat jeder Ort seinen eigenen, der steht auf der Kachel.
+  $('radius').hidden = view === 'favorites';
 }
 
 // Gemerkte Orte stehen in der Ortsauswahl und mit dem günstigsten Preis bei den Favoriten.
@@ -112,7 +117,7 @@ function renderPlaces() {
   const compared = priced.length > 1 ? comparePrices(priced, settings.fuel) : {};
   const text = data.favorites ? 'Gerade kein Preis' : error ? '' : 'Preise werden geladen …';
   $('favorite-places').replaceChildren(
-    ...savedPlaces.map((place, i) => placeTile(place.name, cheapest[i], { ...compared, fuel: settings.fuel, text, onOpen: choose(place) })),
+    ...savedPlaces.map((place, i) => placeTile(place, cheapest[i], { ...compared, fuel: settings.fuel, text, onOpen: choose(place) })),
   );
 }
 
@@ -136,10 +141,10 @@ function heroContent(all, { best, average }) {
   }
   if (!data[source()]) return ['Preise werden geladen\u00a0…', []];
   if (all.length) return ['Gerade kein Preis', notice(`Keine geöffnete Tankstelle meldet einen Preis für ${fuel}.`)];
-  const larger = RADII.find((radius) => radius > settings.radius);
+  const larger = RADII.find((radius) => radius > currentRadius());
   return [
     'Weit und breit nichts',
-    notice(`Im Umkreis von ${settings.radius} km gibt es keine Tankstelle.`, larger && `Bis ${larger} km suchen`, () => setRadius(larger)),
+    notice(`Im Umkreis von ${currentRadius()} km gibt es keine Tankstelle.`, larger && `Bis ${larger} km suchen`, () => setRadius(larger)),
   ];
 }
 
@@ -173,7 +178,7 @@ function render() {
       // Was vorn steht, behält bei Platzmangel sein Preisschild.
       stations: sortStations(all, settings.fuel, 'price'),
       place: settings.place,
-      radius: settings.radius,
+      radius: currentRadius(),
       whole: view === 'favorites',
       fuel: settings.fuel,
       level: (s) => (s === best ? 'top' : level(s)),
@@ -248,7 +253,7 @@ function openSaveDialog() {
     toast(`Mehr als ${MAX_PLACES} Orte sind nicht möglich.`);
     return;
   }
-  const place = saved ?? settings.place;
+  const place = saved ?? { ...settings.place, radius: settings.radius };
   // Die nächste Tankstelle verrät, wie es dort heißt.
   const [nearest] = sortStations(stations(), settings.fuel, 'distance');
   $('save-title').textContent = saved ? 'Gemerkter Ort' : 'Ort merken';
@@ -284,7 +289,7 @@ const hours = createHours((params) => api('hours', params));
 const map = createMap($('map'), {
   onSelect: (id) => select(stations().find((s) => s.id === id)),
   onMove(center) {
-    $('search-here').hidden = view === 'favorites' || distanceKm(center, settings.place) < settings.radius / 2;
+    $('search-here').hidden = view === 'favorites' || distanceKm(center, settings.place) < currentRadius() / 2;
     $('search-here').onclick = () => setPlace({ name: MAP_CENTER, ...center });
   },
 });
@@ -306,7 +311,7 @@ async function api(path, params, method = 'GET') {
 // Der Server fragt die Preise gemerkter Orte ab, solange sie ihm ein Gerät meldet.
 const reportPlaces = () => Promise.all(savedPlaces.map(({ lat, lng }) => api('watch', { lat, lng }, 'POST')));
 
-const around = ({ lat, lng }) => ({ lat, lng, radius: settings.radius });
+const around = ({ lat, lng }, radius) => ({ lat, lng, radius });
 
 async function fetchSavedStations() {
   const { prices, ...rest } = await api('prices', { ids: favorites.map((f) => f.id).join(',') });
@@ -323,7 +328,7 @@ async function fetchSavedStations() {
 // Ort nicht, fehlt auf seiner Kachel der Preis, der Rest steht trotzdem da.
 async function fetchFavorites() {
   let failure;
-  const places = savedPlaces.map(async (place) => [place, await api('cheapest', around(place)).catch((e) => { failure = e; })]);
+  const places = savedPlaces.map(async (place) => [place, await api('cheapest', around(place, place.radius)).catch((e) => { failure = e; })]);
   const own = favorites.length ? await fetchSavedStations() : null;
   const cheapest = new Map((await Promise.all(places)).filter(([, result]) => result));
   const results = [own, ...cheapest.values()].filter(Boolean);
@@ -349,10 +354,10 @@ async function refresh() {
   }
   reportPlaces().catch(() => {});
   try {
-    const result = target === 'favorites' ? await fetchFavorites() : await api('stations', around(settings.place));
+    const result = target === 'favorites' ? await fetchFavorites() : await api('stations', around(settings.place, currentRadius()));
     if (id !== requestId) return;
     data[target] = result;
-    if (view === 'map' && !result.stations.length) toast(`Im Umkreis von ${settings.radius} km gibt es keine Tankstelle.`);
+    if (view === 'map' && !result.stations.length) toast(`Im Umkreis von ${currentRadius()} km gibt es keine Tankstelle.`);
   } catch (failure) {
     if (id !== requestId) return;
     // Mit alten Preisen bleibt die Liste stehen, sonst steht der Fehler an ihrer Stelle.
@@ -389,13 +394,13 @@ function storePlaces(places) {
   savedPlaces = places;
   save('places', savedPlaces);
   data.favorites = null;
-  render();
 }
 
 async function savePlace(place, name) {
   $('save-dialog').close();
   const named = { ...place, name };
   storePlaces(savedPlaces.includes(place) ? savedPlaces.map((p) => (p === place ? named : p)) : [...savedPlaces, named]);
+  render();
   try {
     await reportPlaces();
   } catch {
@@ -411,7 +416,10 @@ async function forgetPlace(place) {
     toast(failure.message);
     return;
   }
+  const before = currentRadius();
   storePlaces(savedPlaces.filter((p) => p !== place));
+  if (currentRadius() === before) render();
+  else searchAgain();
   // Der Server kennt Orte nur ungefähr, ein Nachbar kann derselbe gewesen sein.
   reportPlaces().catch(() => {});
 }
@@ -446,9 +454,9 @@ function setPlace(place) {
 }
 
 function setRadius(radius) {
-  settings.radius = radius;
-  // Daran hängen auch die Preise der gemerkten Orte.
-  if (view !== 'favorites') data.favorites = null;
+  const saved = savedPlace();
+  if (saved) storePlaces(savedPlaces.map((p) => (p === saved ? { ...p, radius } : p)));
+  else settings.radius = radius;
   searchAgain();
 }
 

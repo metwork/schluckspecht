@@ -24,7 +24,7 @@ Danach läuft die App auf <http://localhost:3000>. Ohne API-Schlüssel zeigt sie
 
 Jede Tankstelle zeigt ihren Preisverlauf für Tag, Woche, Monat und Jahr. Tankerkönig liefert keine alten Preise, darum schreibt der Server selbst mit, sobald ein API-Schlüssel eingetragen ist.
 
-- Der Stern neben dem Ortsnamen merkt sich einen Ort als Favorit, höchstens zehn sind möglich. Im Umkreis von 25 km um gemerkte Orte fragt der Server alle 15 Minuten die Preise ab, auch wenn niemand die App benutzt. Das kostet je Ort eine Abfrage, egal wie viele Tankstellen dort liegen.
+- Der Stern neben dem Ortsnamen merkt sich einen Ort als Favorit, höchstens zehn sind möglich. Um gemerkte Orte fragt der Server alle 15 Minuten die Preise ab, immer bis 25 km und auch dann, wenn niemand die App benutzt. Das kostet je Ort eine Abfrage, egal wie viele Tankstellen dort liegen.
 - An allen anderen Orten zeichnet er nur auf, was beim Benutzen der App geladen wird. Der Verlauf hat dort also Lücken.
 - Die Orte selbst speichert der Browser. Der Server hebt nur ihre auf etwa einen Kilometer gerundete Lage auf, ohne Namen. Nach 90 Tagen, in denen kein Gerät mit diesem Ort die App geöffnet hat, fragt er ihn nicht mehr ab.
 - Preise bleiben ein Jahr gespeichert. Bei 250 Tankstellen und 20 Preisänderungen am Tag sind das rund 170 MB.
@@ -81,7 +81,7 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 
 - Die App sucht beim Öffnen immer am aktuellen Standort. Ohne ihn zeigt sie den Ort vom letzten Mal, denn Browser geben den Standort nur über HTTPS oder auf localhost frei und nur mit Erlaubnis.
 - Einen anderen Ort wählt ein Tipp auf den Ortsnamen. Er bleibt, bis die App neu startet oder eine halbe Stunde nicht zu sehen war. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
-- Der Umkreis steht neben der Sorte. Er gilt auch für die gemerkten Orte bei den Favoriten, dort steht der günstigste Preis im Umkreis.
+- Der Umkreis steht neben der Sorte. Jeder gemerkte Ort hat seinen eigenen, überall sonst gilt der zuletzt gewählte. Bei den Favoriten steht zu jedem Ort der günstigste Preis in seinem Umkreis.
 - „Stand 14:32 Uhr“ heißt: Um diese Zeit hat der Server die Preise bei Tankerkönig abgeholt.
 - Gleiche Abfragen nach Preisen gehen höchstens alle 5 Minuten an Tankerkönig, nach Öffnungszeiten höchstens einmal am Tag. Dazwischen kommt die Antwort aus dem Zwischenspeicher.
 - Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.

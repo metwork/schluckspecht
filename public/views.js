@@ -47,9 +47,9 @@ function extra(s, fuel, best) {
   return difference != null && difference < 0.0005 ? 0 : difference;
 }
 
-// Ein gemerkter Ort bei den Favoriten. `s` ist die günstigste Tankstelle dort, `best`
-// die günstigste an allen gemerkten Orten.
-export function placeTile(name, s, { fuel, best, text, onOpen }) {
+// Ein gemerkter Ort bei den Favoriten. `s` ist die günstigste Tankstelle in seinem
+// Umkreis, `best` die günstigste an allen gemerkten Orten.
+export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
   const difference = extra(s, fuel, best);
   const where = s ? [logoNode(s), el('span', {}, brandOf(s).name), ` · ${kilometers(s.distance)}`] : [el('span', {}, text)];
   return el(
@@ -58,7 +58,7 @@ export function placeTile(name, s, { fuel, best, text, onOpen }) {
     el(
       'button',
       { type: 'button', class: 'place', onclick: onOpen },
-      el('span', { class: 'name' }, icon('star'), el('span', {}, name)),
+      el('span', { class: 'name' }, icon('star'), el('span', {}, name), el('small', {}, `Umkreis ${radius} km`)),
       s && el('span', { class: 'cost' }, priceNode(s[fuel]), difference > 0 && el('small', {}, `+${cents(difference)}`)),
       el('small', { class: 'where' }, ...where),
     ),
