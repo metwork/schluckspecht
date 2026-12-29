@@ -100,6 +100,14 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 - Grün und Rot vergleichen die Preise aller geladenen, geöffneten Tankstellen. Punkte auf der Karte zeigen beim Vergrößern ihren Preis.
 - Favoriten, also Tankstellen und Orte, und Einstellungen liegen im Browser und gelten nur für das jeweilige Gerät.
 
+## Markennamen
+
+Liste, Karte, Details und Favoriten verwenden denselben lokalen [Markenkatalog](public/brand-names.js). Er enthält auch italienische Namen für die spätere Anbindung. Die Preissuche unterstützt weiterhin Deutschland und Österreich.
+
+Pro Zeile steht der Anzeigename zuerst, danach folgen alternative Schreibweisen. Bei „Api-Ip“ zeigt die App beispielsweise „IP“. Ortszusätze werden nur für ausgewählte Marken abgetrennt. Bei Sammelbezeichnungen wie „Freie Tankstelle“ verwendet die App den Stationsnamen.
+
+Für Marken ohne Bild erzeugt die App ein Kürzel. Nur die in [LOGOS](public/stations.js) eingetragenen Marken laden ein Bild aus `public/brands/`. Für zusätzliche Namen ist keine Bilddatei erforderlich.
+
 ## Entwickeln
 
 Die Version ist der Tag der letzten Änderung, ab der zweiten am selben Tag mit laufender Nummer, zum Beispiel `2026.12.29-2`. Nach einer Änderung am Programm vergibt dieser Befehl eine neue. `public/version.js` gehört dann mit in den Commit.
@@ -122,5 +130,7 @@ Der Browser startet die App aus seiner Kopie, auch auf localhost. Damit er jede 
 - Österreichische Preise vom [E-Control Spritpreisrechner](https://www.spritpreisrechner.at/)
 - Vereinfachte Landesgrenzen aus [Natural Earth](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) (Public Domain)
 - Karte, Ortssuche und zusätzliche Standorte in Österreich von © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkenden (ODbL)
+- Markenkatalog vom 29.12.2026 mit aufbereiteten Daten von © [OpenStreetMap-Mitwirkenden](https://www.openstreetmap.org/copyright) über die Overpass API ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)) und dem italienischen [Ministero delle Imprese e del Made in Italy](https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti) (Feld „Bandiera“, Auszug vom 28.12.2026, [IODL 2.0](https://www.dati.gov.it/iodl/2.0/)). Die abgeleitete Markendatenbank steht unter ODbL 1.0.
+- Schreibweisen mit dem [Name Suggestion Index](https://github.com/osmlab/name-suggestion-index/blob/main/data/brands/amenity/fuel.json), [clever-tanken](https://www.clever-tanken.de/marken) und Beispielen aus der E-Control-Suche abgeglichen.
 - Kartenanzeige: [Leaflet](https://leafletjs.com) (liegt in `public/vendor`)
 - Namen und Logos der Tankstellen gehören ihren jeweiligen Inhabern.

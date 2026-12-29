@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
+import { BRAND_NAMES } from '../public/brand-names.js';
 import { asOf, brandOf, cents, cityOf, comparePrices, sortStations, streetOf, tidy } from '../public/stations.js';
 
 const station = (id, e5, distance, isOpen = true) => ({ id, e5, distance, isOpen });
@@ -48,6 +49,53 @@ test('bekannte Marken haben ein Logo, das es auch gibt', () => {
     assert.equal(found.name, name);
     assert.ok(existsSync(new URL(`../public${found.logo}`, import.meta.url)), brand);
   }
+});
+
+test('Jede Schreibweise im Markenkatalog führt eindeutig zum Anzeigenamen und einem verfügbaren Bild oder Kürzel', () => {
+  const seen = new Set();
+  for (const [name, ...variants] of BRAND_NAMES) {
+    const expected = brandOf({ brand: name });
+    assert.equal(expected.name, name);
+    if (expected.logo) assert.ok(existsSync(new URL('../public' + expected.logo, import.meta.url)), name);
+    else assert.match(expected.initials, /^[\p{L}\d]{1,3}$/u, name);
+    for (const spelling of [name, ...variants]) {
+      const key = spelling.toLowerCase();
+      assert.ok(!seen.has(key), 'Doppelter Eintrag ' + spelling);
+      seen.add(key);
+      assert.deepEqual(brandOf({ brand: ' ' + key + ' ' }), expected, spelling);
+    }
+  }
+});
+
+test('Marken ohne Bild werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise erkannt', () => {
+  for (const [brand, expected] of [
+    ['OIL! (Automatenstation)', 'OIL!'], ['SUPOL Tank', 'Supol'], ['bft Huber', 'bft'],
+    ['Raiffeisen-Tankstelle Detmold', 'Raiffeisen'], ['Tankstelle Hoyer', 'Hoyer'], ['Q 1', 'Q1'],
+    ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED'], ['Tankpool 24', 'tankpool24'],
+    ['BP Troppacher', 'BP'], ['PITTL - Diesel Hi-Tech', 'PITTL'], ['AVANTI - Rum Siemensstraße 1', 'Avanti'],
+    ['Unser Lagerhaus', 'Lagerhaus'], ['Lagerhaus Genol Altenberg', 'GENOL'], ['TURMOEL Quick', 'Turmöl'],
+    ['HOFER DISKONT', 'HOFER Diskont'], ['DISK Tankstelle', 'DISK'], ['IQ Liefering Salzburg', 'iQ'],
+    ['Api‑Ip', 'IP'], ['Q8 Easy Milano', 'Q8 Easy'], ['DBCarburanti', 'DB Carburanti'], ['Dill’s', "Dill's"],
+    ['KEROPETROL', 'Keropetrol'], ['Vega Carburanti', 'Vega'], ['Enilive & shop', 'Enilive'],
+  ]) {
+    const result = brandOf({ brand });
+    assert.equal(result.name, expected, brand);
+    assert.ok(result.initials && !result.logo, brand);
+  }
+  assert.equal(brandOf({ brand: 'Pompe Bianche', name: 'Q8' }).name, 'Q8');
+  assert.equal(brandOf({ brand: 'Independent', name: 'Supol Tankstelle' }).name, 'Supol');
+  assert.equal(brandOf({ brand: 'Westpfahlen' }).logo, '/brands/westfalen.png');
+});
+
+test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen keine Stationsnamen', () => {
+  for (const brand of ['Total Erg', 'Star Oil', 'Agip-Ip', 'Som/Omv', 'Jet A-1', 'AVGAS, MOGAS, JET A1', 'Raiffeisen Westfalen']) {
+    assert.equal(brandOf({ brand }).logo, undefined, brand);
+  }
+  for (const name of ['GO West', 'ED Müller', 'Oiland', 'BPunkt', 'Diskont', 'Oil Italia', 'Supolstadt']) {
+    assert.equal(brandOf({ name }).name, name);
+  }
+  assert.equal(brandOf({ name: 'Q8 Easy' }).name, 'Q8 Easy');
+  assert.equal(brandOf({ brand: 'Supol', name: 'Shell' }).name, 'Supol');
 });
 
 test('andere Tankstellen bekommen Name und Kürzel', () => {

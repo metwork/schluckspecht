@@ -1,4 +1,6 @@
 // Rechnen und Benennen rund um Tankstellen, ohne Zugriff auf die Seite.
+import { BRAND_NAMES } from './brand-names.js';
+
 export const FUELS = { e5: 'Super E5', e10: 'Super E10', super95: 'Super 95', diesel: 'Diesel' };
 export const FUELS_BY_COUNTRY = { DE: ['e5', 'e10', 'diesel'], AT: ['super95', 'diesel'] };
 
@@ -68,19 +70,19 @@ export const kilometers = (km) =>
 
 // Marken mit eigenem Bild in brands/. Randvolle ("fit") und eckige Logos
 // ("square") brauchen Abstand, damit der runde Rahmen nichts abschneidet.
-const BRANDS = [
+const LOGOS = [
   [/\baral\b/i, 'Aral', 'aral', 'fit'],
   [/\bshell\b/i, 'Shell', 'shell', 'fit'],
   [/\besso\b/i, 'Esso', 'esso'],
-  [/\bjet\b/i, 'JET', 'jet'],
+  [/\bjet\b(?![\s-]*a[\s-]*1\b)/i, 'JET', 'jet'],
   [/\bavia\b/i, 'AVIA', 'avia', 'fit'],
-  [/\b(agip|eni)\b/i, 'Agip Eni', 'eni'],
+  [/\b(agip(?![ -]+ip\b)|eni)\b/i, 'Agip Eni', 'eni'],
   [/\bomv\b/i, 'OMV', 'omv'],
   [/\borlen\b/i, 'ORLEN', 'orlen'],
-  [/^star\b/i, 'star', 'star'],
+  [/^star\b(?![ -]+oil\b)/i, 'star', 'star'],
   [/\bhem\b/i, 'HEM', 'hem'],
   [/\bwestfalen\b/i, 'Westfalen', 'westfalen'],
-  [/\btotal(energies)?\b/i, 'TotalEnergies', 'totalenergies'],
+  [/\btotal(energies)?\b(?![ -]+erg\b)/i, 'TotalEnergies', 'totalenergies'],
   [/\btamoil\b/i, 'Tamoil', 'tamoil', 'fit'],
   [/\bkaufland\b/i, 'Kaufland', 'kaufland', 'square'],
   [/\bglobus\b/i, 'Globus', 'globus', 'square'],
@@ -88,15 +90,47 @@ const BRANDS = [
   [/\bedeka\b/i, 'EDEKA', 'edeka', 'square'],
 ];
 
-// Steht statt einer Marke nur so etwas da, hilft der Name weiter.
-const NO_BRAND = /^((freie )?tankstelle|sonstige)?$/i;
+// Satzzeichen wie das Ausrufezeichen in OIL! oder das Plus in B+ gehören zur Marke.
+const brandKey = (text) => text.normalize('NFC').trim().toLowerCase()
+  .replace(/[‐‑‒–—−]/g, '-').replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
+const names = new Map();
+for (const row of BRAND_NAMES) {
+  for (const variant of row) names.set(brandKey(variant), row[0]);
+}
+
+// Bei diesen Ketten hängt vor allem E-Control oft den Ort oder den Betreiber
+// an. Kurze, mehrdeutige Wörter wie ED, GO, T oder Oil nur genau zuordnen.
+const withLocation = new Set([
+  '123tanken.at', 'Agip-Ip', 'Avanti', 'BayWa', 'bft', 'BP', 'CLASSIC', 'DISK', 'Enilive',
+  'GENOL', 'Greenline', 'HOFER Diskont', 'Hoyer', 'iQ', 'Lagerhaus', 'OIL!', 'PITTL',
+  'Q1', 'Q8', 'Q8 Easy', 'Raiffeisen', 'Raiffeisen Westfalen', 'SCORE', 'SOCAR', 'Som/Omv',
+  'Star Oil', 'Supol', 'tankpool24', 'TotalErg', 'Turmöl', 'VR PLUS Energie', 'ZG Raiffeisen',
+]);
+// „Q8 Easy“ vor „Q8“ und „Lagerhaus Genol“ vor „Lagerhaus“ prüfen.
+const prefixes = [...names].filter(([, name]) => withLocation.has(name))
+  .sort(([a], [b]) => b.length - a.length);
+
+function catalogName(text) {
+  const key = brandKey(text);
+  if (names.has(key)) return names.get(key);
+  const site = key.replace(/^(?:sb[ -])?tankstelle\s+(?:am\s+)?/, '');
+  const base = site.replace(/[ -]+(?:sb[ -])?(?:tankstellen?|tankautomat|automatenstation|station|tanken|tank)$/, '');
+  return names.get(site) ?? names.get(base) ??
+    prefixes.find(([prefix]) => site.startsWith(prefix) && /[\s,;/(-]/.test(site[prefix.length]))?.[1];
+}
+
+// Ist nur eine Sammelbezeichnung angegeben, hilft der Stationsname weiter.
+const NO_BRAND = /^(?:(?:freie )?tankstelle|frei|freie|sonstige|independent|indipendente|pompe bianche|pompa bianca|bandiera non selezionata|no[ _]brand|noname|none)?$/i;
 
 export function brandOf(station) {
   const brand = (station.brand ?? '').trim();
   const text = (NO_BRAND.test(brand) && station.name?.trim()) || brand;
-  const known = BRANDS.find(([pattern]) => pattern.test(text));
-  if (known) return { name: known[1], logo: `/brands/${known[2]}.png`, shape: known[3] ?? '' };
-  const name = tidy(text) || 'Tankstelle';
+  // Vollständige Namen wie „Total Erg“ haben Vorrang vor den Logos für
+  // einzelne Wörter. Ohne hinterlegtes Bild wird keine Bild-URL erzeugt.
+  const match = catalogName(text);
+  const logo = LOGOS.find(([pattern, name]) => match ? match === name : pattern.test(text));
+  if (logo) return { name: logo[1], logo: `/brands/${logo[2]}.png`, shape: logo[3] ?? '' };
+  const name = match || tidy(text) || 'Tankstelle';
   const words = name.match(/[\p{L}\d]+/gu) ?? ['T'];
   const initials = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, words[0].length > 3 ? 2 : 3);
   return { name, initials: initials.toUpperCase() };
