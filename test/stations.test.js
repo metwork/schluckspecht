@@ -94,6 +94,7 @@ test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise
     ['HOFER DISKONT', 'HOFER Diskont'], ['DISK Tankstelle', 'DISK'], ['IQ Liefering Salzburg', 'iQ'],
     ['Api‑Ip', 'IP'], ['Q8 Easy Milano', 'Q8 Easy'], ['DBCarburanti', 'DB Carburanti'], ['Dill’s', "Dill's"],
     ['KEROPETROL', 'Keropetrol'], ['Vega Carburanti', 'Vega', 'vega'], ['Enilive & shop', 'Enilive'],
+    ['Mr. Wash Autoservice AG', 'Mr. Wash'], ['RETITALIA', 'Retitalia', 'retitalia'],
   ]) {
     const result = brandOf({ brand });
     assert.equal(result.name, expected, brand);
@@ -108,7 +109,7 @@ test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise
 test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen keine Stationsnamen', () => {
   for (const brand of [
     'Total Erg', 'Star Oil', 'Agip-Ip', 'Som/Omv', 'Jet A-1', 'AVGAS, MOGAS, JET A1',
-    'Raiffeisen Westfalen', 'Q8 Easy', 'General Oil', 'Supolstadt', 'teamwork',
+    'Raiffeisen Westfalen', 'Q8 Easy', 'General Oil', 'Supolstadt', 'teamwork', 'BNC ex Retitalia',
   ]) {
     assert.equal(brandOf({ brand }).logo, undefined, brand);
   }

@@ -25,6 +25,7 @@
     <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10.500a6.500 6.500 0 1 1-13 0 6.500 6.500 0 1 1 13 0M15.300 15.300l5.200 5.200"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5M20 10a8.200 8.200 0 0 0-15-2M4 14a8.200 8.200 0 0 0 15 2"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.25"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><path d="M20.500 3.500 3.500 10.500l7 3 3 7z"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21c-4.500-4.800-7-8.200-7-11.500a7 7 0 0 1 14 0c0 3.300-2.500 6.700-7 11.500zM14.500 9.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 1 1 5 0"/></symbol>
@@ -109,12 +110,14 @@
       <p id="tip" hidden><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Auch Orte lassen sich merken, mit dem Stern neben dem Ortsnamen in der Übersicht.</p>
 
       <footer>
-        <p>Deutschland · <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K, CC&nbsp;BY&nbsp;4.0</p>
-        <p>Österreich · <a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control Spritpreisrechner</a></p>
-        <p>Standorte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · ODbL</p>
-        <p><a href="/logos.html" target="_blank" rel="noopener">Bildquellen und Lizenzen</a></p>
-        <p>Alle Angaben ohne Gewähr.</p>
-        <p id="version"></p>
+        <p>
+          <a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> ·
+          <a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control</a> ·
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+        </p>
+        <button type="button" id="show-info" aria-haspopup="dialog" aria-label="Hinweise und Quellen" title="Hinweise und Quellen">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"/></svg><span>Hinweise</span>
+        </button>
       </footer>
     </div>
 
@@ -124,6 +127,24 @@
       <div id="map-card" class="card" hidden></div>
     </section>
   </main>
+
+  <dialog id="info-dialog" aria-labelledby="info-title">
+    <div class="dialog-head">
+      <h2 id="info-title">Hinweise und Quellen</h2>
+      <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <dl>
+      <dt>Preise in Deutschland</dt>
+      <dd><a href="https://creativecommons.tankerkoenig.de" target="_blank" rel="noopener">Tankerkönig</a> / MTS-K · <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a></dd>
+      <dt>Preise in Österreich</dt>
+      <dd><a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control Spritpreisrechner</a></dd>
+      <dt>Karte und Standorte</dt>
+      <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · ODbL</dd>
+      <dt>Tankstellenlogos</dt>
+      <dd><a href="/logos.html" target="_blank" rel="noopener">Bildquellen und Lizenzen</a></dd>
+    </dl>
+    <p>Alle Angaben ohne Gewähr. <span id="version"></span></p>
+  </dialog>
 
   <dialog id="place-dialog" aria-labelledby="place-title">
     <div class="dialog-head">

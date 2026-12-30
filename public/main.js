@@ -743,6 +743,7 @@ wide.addEventListener('change', () => {
   render();
 });
 
+$('show-info').addEventListener('click', () => $('info-dialog').showModal());
 $('version').textContent = `Version ${version}`;
 render();
 follow();

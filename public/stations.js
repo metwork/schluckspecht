@@ -106,6 +106,7 @@ const LOGOS = new Map([
   ['Q8', 'q8'],
   ['Raiffeisen', 'raiffeisen'],
   ['Repsol', 'repsol'],
+  ['Retitalia', 'retitalia'],
   ['Shell', 'shell'],
   ['SP Energia Siciliana', 'sp-energia-siciliana'],
   ['star', 'star'],

@@ -615,7 +615,7 @@ export const BRAND_NAMES = [
   ['MOWAG'],
   ['MP Carburanti'],
   ['MPreis'],
-  ['Mr. Wash'],
+  ['Mr. Wash', 'Mr. Wash Autoservice AG'],
   ['MTB'],
   ['Müller'],
   ['Mundorf', 'Mundorf SB-Tank'],
