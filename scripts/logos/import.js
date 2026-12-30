@@ -16,7 +16,7 @@ if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('--limit erwartet
 if (values.only && !targets.some(row => row.id === values.only)) throw new Error('Unbekannte Kennung für --only.');
 
 // Auch bei einem späteren Lauf keine schon eingebauten Logos erneut abrufen.
-const rows = targets.filter(row => !brandOf({ brand: row.name }).logo &&
+const rows = targets.filter(row => !row.country.split('/').some(country => brandOf({ brand: row.name, country }).logo) &&
   !existsSync(join(root, 'public/brands', row.id + '.png')));
 for (const row of rows) {
   const metadata = join(output, row.id + '.json');
@@ -60,6 +60,20 @@ if (!values.fetch) {
 
 if (existsSync(output)) {
   const { report } = await import('./report.js');
+  // Die Suche nach Namen liefert gelegentlich dasselbe Logo für mehrere Anbieter.
+  const groups = new Map();
+  for (const row of rows.filter(row => row.image)) {
+    const png = readFileSync(join(output, row.id + '.png'), 'base64');
+    if (!groups.has(png)) groups.set(png, []);
+    groups.get(png).push(row);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    for (const row of group) {
+      const others = group.filter(other => other !== row).map(other => other.id);
+      row.image.warnings.push('Dasselbe Bild auch bei ' + others.join(', '));
+    }
+  }
   const file = join(output, 'index.html');
   writeFileSync(file, report(rows));
   console.log('Sichtprüfung', file);

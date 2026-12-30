@@ -67,11 +67,18 @@ test('Jede Schreibweise im Markenkatalog führt eindeutig zum Anzeigenamen und e
   }
 });
 
+const logoFiles = new Set();
+for (const country of ['DE', 'AT', 'IT']) {
+  for (const brand of BRAND_NAMES.flat()) {
+    const { logo } = brandOf({ brand, country });
+    if (logo) logoFiles.add(logo);
+  }
+}
+
 test('Alle Logos sind zugeordnet und neue PNGs haben 192 × 192 Pixel und höchstens 10 KiB', () => {
   const dir = new URL('../public/brands/', import.meta.url);
   const files = readdirSync(dir).filter((file) => file.endsWith('.png'));
-  const logos = BRAND_NAMES.map(([brand]) => brandOf({ brand }).logo).filter(Boolean);
-  assert.deepEqual(logos.sort(), files.map((file) => '/brands/' + file).sort());
+  assert.deepEqual([...logoFiles].sort(), files.map((file) => '/brands/' + file).sort());
   const legacy = new Set(['aral', 'avia', 'edeka', 'eni', 'esso', 'hem', 'jet', 'kaufland',
     'omv', 'orlen', 'shell', 'star', 'totalenergies', 'westfalen']);
   for (const file of files) {
@@ -86,17 +93,18 @@ test('Alle Logos sind zugeordnet und neue PNGs haben 192 × 192 Pixel und höchs
 
 test('Alle Bilder in den Bildnachweisen gehören zu den lokal eingebundenen Logos', () => {
   const html = readFileSync(new URL('../public/logos.html', import.meta.url), 'utf8');
-  const logos = new Set(BRAND_NAMES.map(([brand]) => brandOf({ brand }).logo).filter(Boolean));
   const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)];
   assert.ok(images.length);
-  for (const [, src] of images) assert.ok(logos.has(src), src);
+  for (const [, src] of images) assert.ok(logoFiles.has(src), src);
 });
 
 test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise erkannt', () => {
   for (const [brand, expected, file] of [
     ['OIL! (Automatenstation)', 'OIL!', 'oil'], ['SUPOL Tank', 'Supol', 'supol'], ['bft Huber', 'bft', 'bft'],
     ['Raiffeisen-Tankstelle Detmold', 'Raiffeisen', 'raiffeisen'], ['Tankstelle Hoyer', 'Hoyer', 'hoyer'], ['Q 1', 'Q1', 'q1'],
-    ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED', 'ed'], ['Tankpool 24', 'tankpool24'],
+    ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED', 'ed'], ['Tankpool 24', 'tankpool24', 'tankpool24'],
+    ['AS24', 'AS 24', 'as-24'], ['VR PLUS', 'VR PLUS Energie', 'vr-plus-energie'],
+    ['Petrolgamma', 'Petrol Gamma', 'petrol-gamma'], ['bpetrol', 'B-Petrol', 'b-petrol'],
     ['BP Troppacher', 'BP', 'bp'], ['PITTL - Diesel Hi-Tech', 'PITTL'], ['AVANTI - Rum Siemensstraße 1', 'Avanti', 'avanti'],
     ['Unser Lagerhaus', 'Lagerhaus'], ['Lagerhaus Genol Altenberg', 'GENOL', 'genol'], ['TURMOEL Quick', 'Turmöl', 'turmoel'],
     ['HOFER DISKONT', 'HOFER Diskont', 'hofer-diskont'], ['DISK Tankstelle', 'DISK'], ['IQ Liefering Salzburg', 'iQ'],
@@ -113,6 +121,20 @@ test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise
   assert.equal(brandOf({ brand: 'Pompe Bianche', name: 'Q8' }).name, 'Q8');
   assert.equal(brandOf({ brand: 'Independent', name: 'Supol Tankstelle' }).logo, '/brands/supol.png');
   assert.equal(brandOf({ brand: 'Westpfahlen' }).logo, '/brands/westfalen.png');
+});
+
+test('Bei mehrdeutigen Marken zählen Land und regionaler Name', () => {
+  const logo = (country, brand) => brandOf({ country, brand }).logo;
+  assert.equal(logo('DE', 'PM'), '/brands/pm-de.png');
+  assert.equal(logo(undefined, 'PM Pfennings'), '/brands/pm-de.png');
+  assert.equal(logo('IT', 'PM'), undefined);
+  assert.equal(logo('IT', 'AP'), '/brands/ap-it.png');
+  assert.equal(logo('AT', 'AP'), undefined);
+  assert.equal(logo('DE', 'Sprint'), '/brands/sprint.png');
+  assert.equal(logo('AT', 'Sprint'), undefined);
+  assert.equal(logo('AT', 'Unser Lagerhaus Villach'), '/brands/lagerhaus.png');
+  assert.equal(logo('AT', 'Lagerhaus'), undefined);
+  assert.equal(logo('AT', 'Lagerhaus Genol Altenberg'), '/brands/genol.png');
 });
 
 test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen keine Stationsnamen', () => {

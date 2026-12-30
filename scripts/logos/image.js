@@ -62,7 +62,12 @@ export async function prepareLogo(bytes, source) {
     if (png.length > 10 * 1024) continue;
     // Auch nach der Farbreduktion muss in der kleinen Ansicht etwas sichtbar sein.
     const small = await sharp(png).resize(22).flatten({ background: WHITE }).raw().toBuffer();
-    if (measure(small, 22, 22).ink < 12) warnings.push('Bei 22 px kaum sichtbar');
+    const visible = measure(small, 22, 22).ink;
+    let contrast = 0;
+    for (let i = 0; i < small.length; i += 3) {
+      if (Math.min(small[i], small[i + 1], small[i + 2]) < 165) contrast++;
+    }
+    if (visible < 12 || contrast < 6) warnings.push('Bei 22 px kaum sichtbar');
     if (colours < 64) warnings.push('Starke Farbreduktion');
     return { png, warnings };
   }

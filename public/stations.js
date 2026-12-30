@@ -68,7 +68,7 @@ export const cents = (euros) => `${(euros * 100).toLocaleString('de-DE', { maxim
 export const kilometers = (km) =>
   `${km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
 
-// Nur der Anzeigename aus dem Katalog bestimmt die Bilddatei. Dadurch
+// Der Anzeigename aus dem Katalog bestimmt die Bilddatei. Dadurch
 // bekommen z. B. „Q8 Easy“ und „Raiffeisen Westfalen“ kein fremdes Logo.
 const LOGOS = new Map([
   ['4.0', '4-0'],
@@ -79,13 +79,16 @@ const LOGOS = new Map([
   ['Allguth', 'allguth'],
   ['Aquila', 'aquila'],
   ['Aral', 'aral'],
+  ['AS 24', 'as-24'],
   ['Auchan', 'auchan'],
   ['Avanti', 'avanti'],
   ['AVEX', 'avex'],
   ['AVIA', 'avia'],
   ['AZZALINI ENERGIE', 'azzalini-energie'],
+  ['B-Petrol', 'b-petrol'],
   ['Bavaria Petrol', 'bavaria-petrol'],
   ['BayWa', 'baywa'],
+  ['Beneco', 'beneco'],
   ['Benza', 'benza'],
   ['Beyfin', 'beyfin'],
   ['bft', 'bft'],
@@ -93,12 +96,15 @@ const LOGOS = new Map([
   ['Bogoni', 'bogoni'],
   ['BP', 'bp'],
   ['Calpam', 'calpam'],
+  ['Camer', 'camer'],
+  ['Camer Petroleum', 'camer'],
   ['Centro Calor', 'centro-calor'],
   ['CLASSIC', 'classic'],
   ['COIL', 'coil'],
   ['CONAD', 'conad'],
   ['Costantin', 'costantin'],
   ["Dill's", 'dills'],
+  ['Economysrl', 'economysrl'],
   ['ED', 'ed'],
   ['EDEKA', 'edeka'],
   ['Edison metano', 'edison'],
@@ -109,6 +115,7 @@ const LOGOS = new Map([
   ['Energas', 'energas'],
   ['Energyca', 'energyca'],
   ['Enerpetroli', 'enerpetroli'],
+  ['EOS', 'eos'],
   ['Esso', 'esso'],
   ['Europam', 'europam'],
   ['F. Leitner', 'f-leitner'],
@@ -119,15 +126,20 @@ const LOGOS = new Map([
   ['GAN', 'gan'],
   ['Gaveg', 'gaveg'],
   ['GENOL', 'genol'],
+  ['Gep carburanti', 'gep-carburanti'],
   ['Giap', 'giap'],
   ['Globus', 'globus'],
   ['GNP', 'gnp'],
   ['Greenline', 'greenline'],
+  ['GS energie', 'gs-energie'],
   ['Gulf', 'gulf'],
+  ['H2 Mobility', 'h2-mobility'],
   ['HEM', 'hem'],
   ['HERM', 'herm'],
   ['HOFER Diskont', 'hofer-diskont'],
+  ['Honsel', 'honsel'],
   ['Hoyer', 'hoyer'],
+  ['Iblea Petroli', 'iblea-petroli'],
   ['ICM', 'icm'],
   ['IP', 'ip'],
   ['Iper Station', 'iper-station'],
@@ -135,11 +147,14 @@ const LOGOS = new Map([
   ['JET', 'jet'],
   ['Kaufland', 'kaufland'],
   ['Keropetrol', 'keropetrol'],
+  ['Kerotris', 'kerotris'],
   ['Kostner', 'kostner'],
   ['Loro', 'loro'],
   ['Lukoil', 'lukoil'],
   ['M1', 'm1'],
   ['Markant', 'markant'],
+  ['Menga petroli', 'menga-petroli'],
+  ['Moro', 'moro'],
   ['Mr. Wash', 'mr-wash'],
   ['MTB', 'mtb'],
   ['Mundorf', 'mundorf'],
@@ -147,9 +162,11 @@ const LOGOS = new Map([
   ['Nobile Oil', 'nobile-oil'],
   ['NORDOEL', 'nordoel'],
   ['OIL!', 'oil'],
+  ['OK energie', 'ok-energie'],
   ['OMV', 'omv'],
   ['ORLEN', 'orlen'],
   ['Petrol Company', 'petrol-company'],
+  ['Petrol Gamma', 'petrol-gamma'],
   ['PETROLITALIA', 'petrolitalia'],
   ['Q1', 'q1'],
   ['Q8', 'q8'],
@@ -169,25 +186,41 @@ const LOGOS = new Map([
   ['Simonetti Petroli', 'simonetti-petroli'],
   ['Smaf', 'smaf'],
   ['SOCAR', 'socar'],
+  ['Socogas', 'socogas'],
   ['Sommese Petroli', 'sommese-petroli'],
   ['SP Energia Siciliana', 'sp-energia-siciliana'],
   ['star', 'star'],
   ['Supol', 'supol'],
   ['Tamoil', 'tamoil'],
+  ['tankpool24', 'tankpool24'],
   ['TAS', 'tas'],
   ['team', 'team'],
   ['TinQ', 'tinq'],
+  ['Toil', 'toil'],
   ['TotalEnergies', 'totalenergies'],
   ['Treibstoffparadies', 'treibstoffparadies'],
   ['Turmöl', 'turmoel'],
   ['V-Markt', 'v-markt'],
   ['Vega', 'vega'],
   ['Verbio', 'verbio'],
+  ['VR PLUS Energie', 'vr-plus-energie'],
   ['VULCAN', 'vulcan'],
   ['Walther', 'walther'],
   ['Westfalen', 'westfalen'],
   ['ZG Raiffeisen', 'zg-raiffeisen'],
 ]);
+
+// Gleichlautende Markennamen können je nach Land zu anderen Betreibern gehören.
+// „Unser Lagerhaus“ bezeichnet nur einen Teil der österreichischen Lagerhäuser.
+function logoFile(name, text, country) {
+  if (country === 'DE') {
+    if (name === 'PM' || name === 'PM Pfennings' || name === 'PM Pfennigs') return 'pm-de';
+    if (name === 'Sprint') return 'sprint';
+  }
+  if (country === 'IT' && name === 'AP') return 'ap-it';
+  if (country === 'AT' && name === 'Lagerhaus' && /\bunser lagerhaus\b/.test(brandKey(text))) return 'lagerhaus';
+  return LOGOS.get(name);
+}
 
 // Einige ältere Bilddateien haben keinen eigenen Rand für den runden Rahmen.
 const padding = new Map([
@@ -258,7 +291,7 @@ export function brandOf(station) {
   // Vollständige Namen wie „Total Erg“ haben Vorrang vor den Logos für
   // einzelne Wörter. Ohne hinterlegtes Bild wird keine Bild-URL erzeugt.
   const match = catalogName(text) ?? inText.find(([pattern]) => pattern.test(text))?.[1];
-  const file = LOGOS.get(match);
+  const file = logoFile(match, text, countryOf(station));
   if (file) return { name: match, logo: `/brands/${file}.png`, shape: padding.get(file) ?? '' };
   const name = match || tidy(text) || 'Tankstelle';
   return { name, initials: initialsOf(name) };

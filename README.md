@@ -119,7 +119,7 @@ Die App lädt Logos ausschließlich aus [public/brands/](public/brands/). Fehlt 
 
 `node scripts/logos/import.js` zeigt die geplanten Abfragen aus der [Suchliste](scripts/logos/targets.js) ohne Netzwerkzugriff an. Eingebaute Logos und bereits gespeicherte Treffer werden übersprungen.
 
-Für den [Download](https://www.logo.dev/docs/platform/self-hosting) einmalig `npm ci --prefix scripts/logos` ausführen und den Secret Key von Logo.dev als `LOGO_DEV_SECRET_KEY` in der lokalen `.env` oder als Umgebungsvariable setzen. Nur das optionale Skript benötigt diesen Schlüssel. [Logo.dev berechnet](https://www.logo.dev/docs/platform/credits) für jede gefundene Marke zwei Credits pro Domain innerhalb von 24 Stunden, auch wenn zu der Marke kein Logo vorliegt.
+Für den [Download](https://www.logo.dev/docs/platform/self-hosting) einmalig `npm ci --prefix scripts/logos` ausführen und den Secret Key von Logo.dev als `LOGO_DEV_SECRET_KEY` in der lokalen `.env` oder als Umgebungsvariable setzen. Nur das optionale Skript benötigt diesen Schlüssel. Vor dem Abruf die [Kosten pro Abfrage](https://www.logo.dev/docs/platform/credits) prüfen. Auch für eine gefundene Marke ohne Bild können Credits anfallen.
 
 ```bash
 node scripts/logos/import.js --fetch --only=tankpool24
@@ -127,7 +127,7 @@ node scripts/logos/import.js --fetch --limit=3
 node scripts/logos/import.js --fetch
 ```
 
-Die drei Beispiele laden eine bestimmte Marke, bis zu drei oder alle offenen Treffer. Das Skript prüft die Originalgröße und die Sichtbarkeit auf Weiß und erzeugt PNGs nach den Vorgaben oben. `data/logo-check/index.html` zeigt die Vorschläge in beiden Anzeigegrößen samt Warnungen. Der Ordner bleibt lokal und wird von Git ignoriert.
+Die drei Beispiele laden eine bestimmte Marke, bis zu drei oder alle offenen Treffer. Das Skript prüft die Originalgröße und die Sichtbarkeit auf Weiß und erzeugt PNGs nach den Vorgaben oben. `data/logo-check/index.html` zeigt die Vorschläge in beiden Anzeigegrößen und markiert identische Bilder bei verschiedenen Anbietern. Der Ordner bleibt lokal und wird von Git ignoriert.
 
 Vor der Übernahme die Marke, das Land, die Lesbarkeit und die Nutzungsbedingungen prüfen. Gerade bei Namenssuchen kann der Treffer zu einem anderen Anbieter gehören. „GO“ und „PM“ haben in Deutschland und Italien jeweils unterschiedliche Betreiber. Geeignete Dateien nach `public/brands/` kopieren und wie unter [Logos ergänzen](#logos-ergänzen) eintragen. Die Skripttests laufen mit `npm --prefix scripts/logos test` ohne API-Zugriff.
 

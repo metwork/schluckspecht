@@ -2,6 +2,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { prepareLogo } from './image.js';
 
 const endpoint = 'https://api.logo.dev/v2/brands/logo';
+// Beim ersten Abruf einer Domain kann die Auflösung länger als 15 Sekunden dauern.
+const timeout = 45_000;
 const fatal = new Map([
   [401, 'Secret Key ungültig'],
   [402, 'API-Guthaben aufgebraucht'],
@@ -29,7 +31,7 @@ export async function getLogo(target, key, request = fetch, wait = sleep) {
   for (let attempt = 0; attempt < 2; attempt++) {
     response = await request(lookup, {
       headers: { Authorization: 'Bearer ' + key },
-      redirect: 'error', signal: AbortSignal.timeout(15000),
+      redirect: 'error', signal: AbortSignal.timeout(timeout),
     });
     if (response.status !== 429 || attempt) break;
     const seconds = Number(response.headers.get('Retry-After') ?? response.headers.get('RateLimit-Reset') ?? 3);
@@ -56,7 +58,7 @@ export async function getLogo(target, key, request = fetch, wait = sleep) {
   url.searchParams.set('format', 'png');
   url.searchParams.set('size', '512');
   url.searchParams.set('theme', 'light');
-  const file = await request(url, { redirect: 'error', signal: AbortSignal.timeout(15000) });
+  const file = await request(url, { redirect: 'error', signal: AbortSignal.timeout(timeout) });
   if (file.status !== 200 || file.headers.get('content-type')?.split(';')[0] !== 'image/png') {
     await file.body?.cancel();
     return { error: 'PNG-Download fehlgeschlagen (HTTP ' + file.status + ')' };

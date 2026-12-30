@@ -58,6 +58,12 @@ test('Ein Größenparameter rettet kein zu kleines Original. Leere Bilder fallen
   assert.ok(result.png);
 });
 
+test('Helle Motive mit wenig Kontrast in der kleinen Ansicht werden markiert', async () => {
+  const pale = await sharp({ create: { width: 192, height: 192, channels: 3, background: '#dedede' } }).png().toBuffer();
+  const result = await prepareLogo(pale, source);
+  assert.ok(result.warnings.includes('Bei 22 px kaum sichtbar'));
+});
+
 test('Unerwartete Download-Adressen und HTML statt PNG werden nicht übernommen', async () => {
   const response = await getLogo(target, key, async () => ready('https://img.logo.dev.example/assets/bad'));
   assert.match(response.error, /Download-Adresse/);
