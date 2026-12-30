@@ -84,17 +84,26 @@ test('Alle Logos sind zugeordnet und neue PNGs haben 192 × 192 Pixel und höchs
   }
 });
 
+test('Alle Bilder in den Bildnachweisen gehören zu den lokal eingebundenen Logos', () => {
+  const html = readFileSync(new URL('../public/logos.html', import.meta.url), 'utf8');
+  const logos = new Set(BRAND_NAMES.map(([brand]) => brandOf({ brand }).logo).filter(Boolean));
+  const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)];
+  assert.ok(images.length);
+  for (const [, src] of images) assert.ok(logos.has(src), src);
+});
+
 test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise erkannt', () => {
   for (const [brand, expected, file] of [
     ['OIL! (Automatenstation)', 'OIL!', 'oil'], ['SUPOL Tank', 'Supol', 'supol'], ['bft Huber', 'bft', 'bft'],
     ['Raiffeisen-Tankstelle Detmold', 'Raiffeisen', 'raiffeisen'], ['Tankstelle Hoyer', 'Hoyer', 'hoyer'], ['Q 1', 'Q1', 'q1'],
-    ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED'], ['Tankpool 24', 'tankpool24'],
-    ['BP Troppacher', 'BP'], ['PITTL - Diesel Hi-Tech', 'PITTL'], ['AVANTI - Rum Siemensstraße 1', 'Avanti'],
-    ['Unser Lagerhaus', 'Lagerhaus'], ['Lagerhaus Genol Altenberg', 'GENOL'], ['TURMOEL Quick', 'Turmöl', 'turmoel'],
-    ['HOFER DISKONT', 'HOFER Diskont'], ['DISK Tankstelle', 'DISK'], ['IQ Liefering Salzburg', 'iQ'],
-    ['Api‑Ip', 'IP'], ['Q8 Easy Milano', 'Q8 Easy'], ['DBCarburanti', 'DB Carburanti'], ['Dill’s', "Dill's"],
-    ['KEROPETROL', 'Keropetrol'], ['Vega Carburanti', 'Vega', 'vega'], ['Enilive & shop', 'Enilive'],
-    ['Mr. Wash Autoservice AG', 'Mr. Wash'], ['RETITALIA', 'Retitalia', 'retitalia'],
+    ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED', 'ed'], ['Tankpool 24', 'tankpool24'],
+    ['BP Troppacher', 'BP', 'bp'], ['PITTL - Diesel Hi-Tech', 'PITTL'], ['AVANTI - Rum Siemensstraße 1', 'Avanti', 'avanti'],
+    ['Unser Lagerhaus', 'Lagerhaus'], ['Lagerhaus Genol Altenberg', 'GENOL', 'genol'], ['TURMOEL Quick', 'Turmöl', 'turmoel'],
+    ['HOFER DISKONT', 'HOFER Diskont', 'hofer-diskont'], ['DISK Tankstelle', 'DISK'], ['IQ Liefering Salzburg', 'iQ'],
+    ['Api‑Ip', 'IP', 'ip'], ['Q8 Easy Milano', 'Q8 Easy'], ['DBCarburanti', 'DB Carburanti'], ['Dill’s', "Dill's", 'dills'],
+    ['KEROPETROL', 'Keropetrol', 'keropetrol'], ['Vega Carburanti', 'Vega', 'vega'], ['Enilive & shop', 'Enilive'],
+    ['Markant', 'Markant', 'markant'], ['Treibstoffparadies', 'Treibstoffparadies', 'treibstoffparadies'],
+    ['Mr. Wash Autoservice AG', 'Mr. Wash', 'mr-wash'], ['RETITALIA', 'Retitalia', 'retitalia'],
   ]) {
     const result = brandOf({ brand });
     assert.equal(result.name, expected, brand);
@@ -121,7 +130,7 @@ test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen ke
 });
 
 test('andere Tankstellen bekommen Name und Kürzel', () => {
-  assert.deepEqual(brandOf({ brand: 'ED', name: 'ED Huber' }), { name: 'ED', initials: 'ED' });
+  assert.deepEqual(brandOf({ brand: 'BK', name: 'BK Huber' }), { name: 'BK', initials: 'BK' });
   assert.deepEqual(brandOf({ brand: 'Lagerhaus' }), { name: 'Lagerhaus', initials: 'LA' });
   assert.deepEqual(brandOf({ brand: 'Freie Tankstelle', name: 'TANKHOF MÜLLER' }), { name: 'Tankhof Müller', initials: 'TM' });
   assert.deepEqual(brandOf({ brand: '', name: '' }), { name: 'Tankstelle', initials: 'TA' });

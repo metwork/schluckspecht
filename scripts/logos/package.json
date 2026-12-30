@@ -1,0 +1,11 @@
+{
+  "name": "schluckspecht-logos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test checks.js"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
+  }
+}

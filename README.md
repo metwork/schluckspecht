@@ -115,6 +115,22 @@ Die App lädt Logos ausschließlich aus [public/brands/](public/brands/). Fehlt 
 3. Den Anzeigenamen mit dem Dateinamen ohne Endung in `LOGOS` eintragen. Angaben zu Urheber, Lizenz, Quelle und Änderungen für Bilder mit Nachweispflicht in den [Bildnachweisen](public/logos.html) ergänzen.
 4. `npm run build` und `npm test` ausführen. Die App speichert die neuen Bilder beim nächsten Update auch für den Offlinebetrieb.
 
+### Weitere Logos mit Logo.dev prüfen
+
+`node scripts/logos/import.js` zeigt die geplanten Abfragen aus der [Suchliste](scripts/logos/targets.js) ohne Netzwerkzugriff an. Eingebaute Logos und bereits gespeicherte Treffer werden übersprungen.
+
+Für den [Download](https://www.logo.dev/docs/platform/self-hosting) einmalig `npm ci --prefix scripts/logos` ausführen und den Secret Key von Logo.dev als `LOGO_DEV_SECRET_KEY` in der lokalen `.env` oder als Umgebungsvariable setzen. Nur das optionale Skript benötigt diesen Schlüssel. [Logo.dev berechnet](https://www.logo.dev/docs/platform/credits) für jede gefundene Marke zwei Credits pro Domain innerhalb von 24 Stunden, auch wenn zu der Marke kein Logo vorliegt.
+
+```bash
+node scripts/logos/import.js --fetch --only=tankpool24
+node scripts/logos/import.js --fetch --limit=3
+node scripts/logos/import.js --fetch
+```
+
+Die drei Beispiele laden eine bestimmte Marke, bis zu drei oder alle offenen Treffer. Das Skript prüft die Originalgröße und die Sichtbarkeit auf Weiß und erzeugt PNGs nach den Vorgaben oben. `data/logo-check/index.html` zeigt die Vorschläge in beiden Anzeigegrößen samt Warnungen. Der Ordner bleibt lokal und wird von Git ignoriert.
+
+Vor der Übernahme die Marke, das Land, die Lesbarkeit und die Nutzungsbedingungen prüfen. Gerade bei Namenssuchen kann der Treffer zu einem anderen Anbieter gehören. „GO“ und „PM“ haben in Deutschland und Italien jeweils unterschiedliche Betreiber. Geeignete Dateien nach `public/brands/` kopieren und wie unter [Logos ergänzen](#logos-ergänzen) eintragen. Die Skripttests laufen mit `npm --prefix scripts/logos test` ohne API-Zugriff.
+
 ## Entwickeln
 
 Die Version ist der Tag der letzten Änderung, ab der zweiten am selben Tag mit laufender Nummer, zum Beispiel `2026.12.29-2`. Nach einer Änderung am Programm vergibt dieser Befehl eine neue. `public/version.js` gehört dann mit in den Commit.
