@@ -180,7 +180,10 @@ test('zur Kopie auf dem Gerät gehören alle Dateien der App', async (t) => {
   const [, name, list] = script.text.match(/^const version = (.*);\nconst files = (.*);\n/);
   assert.equal(JSON.parse(name), version);
   const files = JSON.parse(list);
-  for (const file of ['/', '/main.js', '/style.css', '/vendor/leaflet.js', '/brand-names.js', '/brands/aral.png']) assert.ok(files.includes(file), file);
+  for (const file of [
+    '/', '/main.js', '/style.css', '/vendor/leaflet.js', '/brand-names.js',
+    '/brands/aral.png', '/brands/supol.png', '/logos.html',
+  ]) assert.ok(files.includes(file), file);
   // Seine eigene Kopie verwaltet der Browser.
   assert.ok(!files.includes('/sw.js'));
   for (const file of files) assert.equal((await get(file)).status, 200, file);

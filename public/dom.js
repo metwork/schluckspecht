@@ -1,6 +1,6 @@
 // Kleine Bausteine der Oberfläche. Texte kommen immer über textContent in die
 // Seite, weil Namen und Adressen aus fremden Daten stammen.
-import { brandOf, priceText } from './stations.js';
+import { brandOf, initialsOf, priceText } from './stations.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -35,7 +35,18 @@ export function priceNode(value) {
 
 export function logoNode(station) {
   const brand = brandOf(station);
-  return brand.logo
-    ? el('span', { class: `logo image ${brand.shape}`.trim() }, el('img', { src: brand.logo, alt: '', loading: 'lazy' }))
-    : el('span', { class: 'logo', 'aria-hidden': 'true' }, brand.initials);
+  const node = el('span', { class: 'logo', 'aria-hidden': 'true' });
+  if (brand.logo) {
+    node.className = `logo image ${brand.shape}`.trim();
+    node.append(el('img', {
+      src: brand.logo, alt: '', loading: 'lazy',
+      onerror() {
+        node.className = 'logo';
+        node.textContent = initialsOf(brand.name);
+      },
+    }));
+  } else {
+    node.textContent = brand.initials;
+  }
+  return node;
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BRAND_NAMES } from '../public/brand-names.js';
 import { asOf, brandOf, cents, cityOf, comparePrices, sortStations, streetOf, tidy } from '../public/stations.js';
@@ -67,28 +67,49 @@ test('Jede Schreibweise im Markenkatalog führt eindeutig zum Anzeigenamen und e
   }
 });
 
-test('Marken ohne Bild werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise erkannt', () => {
-  for (const [brand, expected] of [
-    ['OIL! (Automatenstation)', 'OIL!'], ['SUPOL Tank', 'Supol'], ['bft Huber', 'bft'],
-    ['Raiffeisen-Tankstelle Detmold', 'Raiffeisen'], ['Tankstelle Hoyer', 'Hoyer'], ['Q 1', 'Q1'],
+test('Alle Logos sind zugeordnet und neue PNGs haben 192 × 192 Pixel und höchstens 10 KiB', () => {
+  const dir = new URL('../public/brands/', import.meta.url);
+  const files = readdirSync(dir).filter((file) => file.endsWith('.png'));
+  const logos = BRAND_NAMES.map(([brand]) => brandOf({ brand }).logo).filter(Boolean);
+  assert.deepEqual(logos.sort(), files.map((file) => '/brands/' + file).sort());
+  const legacy = new Set(['aral', 'avia', 'edeka', 'eni', 'esso', 'hem', 'jet', 'kaufland',
+    'omv', 'orlen', 'shell', 'star', 'totalenergies', 'westfalen']);
+  for (const file of files) {
+    if (legacy.has(file.slice(0, -4))) continue;
+    const png = readFileSync(new URL(file, dir));
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', file);
+    assert.equal(png.readUInt32BE(16), 192, file);
+    assert.equal(png.readUInt32BE(20), 192, file);
+    assert.ok(png.length <= 10 * 1024, file);
+  }
+});
+
+test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise erkannt', () => {
+  for (const [brand, expected, file] of [
+    ['OIL! (Automatenstation)', 'OIL!', 'oil'], ['SUPOL Tank', 'Supol', 'supol'], ['bft Huber', 'bft', 'bft'],
+    ['Raiffeisen-Tankstelle Detmold', 'Raiffeisen', 'raiffeisen'], ['Tankstelle Hoyer', 'Hoyer', 'hoyer'], ['Q 1', 'Q1', 'q1'],
     ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED'], ['Tankpool 24', 'tankpool24'],
     ['BP Troppacher', 'BP'], ['PITTL - Diesel Hi-Tech', 'PITTL'], ['AVANTI - Rum Siemensstraße 1', 'Avanti'],
-    ['Unser Lagerhaus', 'Lagerhaus'], ['Lagerhaus Genol Altenberg', 'GENOL'], ['TURMOEL Quick', 'Turmöl'],
+    ['Unser Lagerhaus', 'Lagerhaus'], ['Lagerhaus Genol Altenberg', 'GENOL'], ['TURMOEL Quick', 'Turmöl', 'turmoel'],
     ['HOFER DISKONT', 'HOFER Diskont'], ['DISK Tankstelle', 'DISK'], ['IQ Liefering Salzburg', 'iQ'],
     ['Api‑Ip', 'IP'], ['Q8 Easy Milano', 'Q8 Easy'], ['DBCarburanti', 'DB Carburanti'], ['Dill’s', "Dill's"],
-    ['KEROPETROL', 'Keropetrol'], ['Vega Carburanti', 'Vega'], ['Enilive & shop', 'Enilive'],
+    ['KEROPETROL', 'Keropetrol'], ['Vega Carburanti', 'Vega', 'vega'], ['Enilive & shop', 'Enilive'],
   ]) {
     const result = brandOf({ brand });
     assert.equal(result.name, expected, brand);
-    assert.ok(result.initials && !result.logo, brand);
+    if (file) assert.equal(result.logo, `/brands/${file}.png`, brand);
+    else assert.ok(result.initials && !result.logo, brand);
   }
   assert.equal(brandOf({ brand: 'Pompe Bianche', name: 'Q8' }).name, 'Q8');
-  assert.equal(brandOf({ brand: 'Independent', name: 'Supol Tankstelle' }).name, 'Supol');
+  assert.equal(brandOf({ brand: 'Independent', name: 'Supol Tankstelle' }).logo, '/brands/supol.png');
   assert.equal(brandOf({ brand: 'Westpfahlen' }).logo, '/brands/westfalen.png');
 });
 
 test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen keine Stationsnamen', () => {
-  for (const brand of ['Total Erg', 'Star Oil', 'Agip-Ip', 'Som/Omv', 'Jet A-1', 'AVGAS, MOGAS, JET A1', 'Raiffeisen Westfalen']) {
+  for (const brand of [
+    'Total Erg', 'Star Oil', 'Agip-Ip', 'Som/Omv', 'Jet A-1', 'AVGAS, MOGAS, JET A1',
+    'Raiffeisen Westfalen', 'Q8 Easy', 'General Oil', 'Supolstadt', 'teamwork',
+  ]) {
     assert.equal(brandOf({ brand }).logo, undefined, brand);
   }
   for (const name of ['GO West', 'ED Müller', 'Oiland', 'BPunkt', 'Diskont', 'Oil Italia', 'Supolstadt']) {
@@ -99,8 +120,8 @@ test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen ke
 });
 
 test('andere Tankstellen bekommen Name und Kürzel', () => {
-  assert.deepEqual(brandOf({ brand: 'bft', name: 'bft Huber' }), { name: 'bft', initials: 'BFT' });
-  assert.deepEqual(brandOf({ brand: 'Raiffeisen' }), { name: 'Raiffeisen', initials: 'RA' });
+  assert.deepEqual(brandOf({ brand: 'ED', name: 'ED Huber' }), { name: 'ED', initials: 'ED' });
+  assert.deepEqual(brandOf({ brand: 'Lagerhaus' }), { name: 'Lagerhaus', initials: 'LA' });
   assert.deepEqual(brandOf({ brand: 'Freie Tankstelle', name: 'TANKHOF MÜLLER' }), { name: 'Tankhof Müller', initials: 'TM' });
   assert.deepEqual(brandOf({ brand: '', name: '' }), { name: 'Tankstelle', initials: 'TA' });
   // "Jettingen" ist nicht JET, "Startank" nicht star.

@@ -68,26 +68,90 @@ export const cents = (euros) => `${(euros * 100).toLocaleString('de-DE', { maxim
 export const kilometers = (km) =>
   `${km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
 
-// Marken mit eigenem Bild in brands/. Randvolle ("fit") und eckige Logos
-// ("square") brauchen Abstand, damit der runde Rahmen nichts abschneidet.
-const LOGOS = [
-  [/\baral\b/i, 'Aral', 'aral', 'fit'],
-  [/\bshell\b/i, 'Shell', 'shell', 'fit'],
-  [/\besso\b/i, 'Esso', 'esso'],
-  [/\bjet\b(?![\s-]*a[\s-]*1\b)/i, 'JET', 'jet'],
-  [/\bavia\b/i, 'AVIA', 'avia', 'fit'],
-  [/\b(agip(?![ -]+ip\b)|eni)\b/i, 'Agip Eni', 'eni'],
-  [/\bomv\b/i, 'OMV', 'omv'],
-  [/\borlen\b/i, 'ORLEN', 'orlen'],
-  [/^star\b(?![ -]+oil\b)/i, 'star', 'star'],
-  [/\bhem\b/i, 'HEM', 'hem'],
-  [/\bwestfalen\b/i, 'Westfalen', 'westfalen'],
-  [/\btotal(energies)?\b(?![ -]+erg\b)/i, 'TotalEnergies', 'totalenergies'],
-  [/\btamoil\b/i, 'Tamoil', 'tamoil', 'fit'],
-  [/\bkaufland\b/i, 'Kaufland', 'kaufland', 'square'],
-  [/\bglobus\b/i, 'Globus', 'globus', 'square'],
-  [/\bv-markt\b/i, 'V-Markt', 'v-markt', 'square'],
-  [/\bedeka\b/i, 'EDEKA', 'edeka', 'square'],
+// Nur der Anzeigename aus dem Katalog bestimmt die Bilddatei. Dadurch
+// bekommen z. B. „Q8 Easy“ und „Raiffeisen Westfalen“ kein fremdes Logo.
+const LOGOS = new Map([
+  ['7Sette', '7sette'],
+  ['Agip Eni', 'eni'],
+  ['Allguth', 'allguth'],
+  ['Aral', 'aral'],
+  ['Auchan', 'auchan'],
+  ['AVIA', 'avia'],
+  ['Bavaria Petrol', 'bavaria-petrol'],
+  ['BayWa', 'baywa'],
+  ['Benza', 'benza'],
+  ['bft', 'bft'],
+  ['Calpam', 'calpam'],
+  ['CLASSIC', 'classic'],
+  ['CONAD', 'conad'],
+  ['Costantin', 'costantin'],
+  ['EDEKA', 'edeka'],
+  ['Edison metano', 'edison'],
+  ['Enercoop', 'enercoop'],
+  ['Enerpetroli', 'enerpetroli'],
+  ['Esso', 'esso'],
+  ['famila Tank', 'famila'],
+  ['Globus', 'globus'],
+  ['Gulf', 'gulf'],
+  ['HEM', 'hem'],
+  ['Hoyer', 'hoyer'],
+  ['ICM', 'icm'],
+  ['JET', 'jet'],
+  ['Kaufland', 'kaufland'],
+  ['Lukoil', 'lukoil'],
+  ['OIL!', 'oil'],
+  ['OMV', 'omv'],
+  ['ORLEN', 'orlen'],
+  ['Q1', 'q1'],
+  ['Q8', 'q8'],
+  ['Raiffeisen', 'raiffeisen'],
+  ['Repsol', 'repsol'],
+  ['Shell', 'shell'],
+  ['SP Energia Siciliana', 'sp-energia-siciliana'],
+  ['star', 'star'],
+  ['Supol', 'supol'],
+  ['Tamoil', 'tamoil'],
+  ['team', 'team'],
+  ['TinQ', 'tinq'],
+  ['TotalEnergies', 'totalenergies'],
+  ['Turmöl', 'turmoel'],
+  ['V-Markt', 'v-markt'],
+  ['Vega', 'vega'],
+  ['Verbio', 'verbio'],
+  ['Walther', 'walther'],
+  ['Westfalen', 'westfalen'],
+  ['ZG Raiffeisen', 'zg-raiffeisen'],
+]);
+
+// Einige ältere Bilddateien haben keinen eigenen Rand für den runden Rahmen.
+const padding = new Map([
+  ['aral', 'fit'],
+  ['shell', 'fit'],
+  ['avia', 'fit'],
+  ['kaufland', 'square'],
+  ['edeka', 'square'],
+]);
+
+// Nur bei diesen Marken suchen wir auch im Freitext, falls im Katalog
+// kein Eintrag passt. Kurze Namen wie „team“ wären zu mehrdeutig.
+const inText = [
+  [/\baral\b/i, 'Aral'],
+  [/\bshell\b/i, 'Shell'],
+  [/\besso\b/i, 'Esso'],
+  [/\bjet\b(?![\s-]*a[\s-]*1\b)/i, 'JET'],
+  [/\bavia\b/i, 'AVIA'],
+  [/\b(agip(?![ -]+ip\b)|eni)\b/i, 'Agip Eni'],
+  [/\bomv\b/i, 'OMV'],
+  [/\borlen\b/i, 'ORLEN'],
+  [/^star\b(?![ -]+oil\b)/i, 'star'],
+  [/\bhem\b/i, 'HEM'],
+  [/\bwestfalen\b/i, 'Westfalen'],
+  [/\btotal(energies)?\b(?![ -]+erg\b)/i, 'TotalEnergies'],
+  [/\btamoil\b/i, 'Tamoil'],
+  [/\bkaufland\b/i, 'Kaufland'],
+  [/\bglobus\b/i, 'Globus'],
+  [/\bv-markt\b/i, 'V-Markt'],
+  [/\bedeka\b/i, 'EDEKA'],
 ];
 
 // Satzzeichen wie das Ausrufezeichen in OIL! oder das Plus in B+ gehören zur Marke.
@@ -127,13 +191,17 @@ export function brandOf(station) {
   const text = (NO_BRAND.test(brand) && station.name?.trim()) || brand;
   // Vollständige Namen wie „Total Erg“ haben Vorrang vor den Logos für
   // einzelne Wörter. Ohne hinterlegtes Bild wird keine Bild-URL erzeugt.
-  const match = catalogName(text);
-  const logo = LOGOS.find(([pattern, name]) => match ? match === name : pattern.test(text));
-  if (logo) return { name: logo[1], logo: `/brands/${logo[2]}.png`, shape: logo[3] ?? '' };
+  const match = catalogName(text) ?? inText.find(([pattern]) => pattern.test(text))?.[1];
+  const file = LOGOS.get(match);
+  if (file) return { name: match, logo: `/brands/${file}.png`, shape: padding.get(file) ?? '' };
   const name = match || tidy(text) || 'Tankstelle';
+  return { name, initials: initialsOf(name) };
+}
+
+export function initialsOf(name) {
   const words = name.match(/[\p{L}\d]+/gu) ?? ['T'];
   const initials = words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, words[0].length > 3 ? 2 : 3);
-  return { name, initials: initials.toUpperCase() };
+  return initials.toUpperCase();
 }
 
 // Viele Adressen sind durchgehend groß geschrieben: "FÜRTHER STR." -> "Fürther Str."
