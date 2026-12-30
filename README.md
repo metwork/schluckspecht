@@ -108,11 +108,13 @@ Pro Zeile steht der Anzeigename zuerst, danach folgen alternative Schreibweisen.
 
 Die App lädt Logos ausschließlich aus [public/brands/](public/brands/). Fehlt ein Bild oder lässt es sich nicht laden, erscheint das Kürzel. Die Zuordnung in [LOGOS](public/stations.js) verwendet den Anzeigenamen aus dem Katalog. So bekommen ähnliche Marken wie „Q8“ und „Q8 Easy“ jeweils nur ihr eigenes Bild.
 
+Bei regionalen oder mehrdeutigen Marken prüft `logoFile` zusätzlich das Land und bei Bedarf die Stationsdaten. Das deutsche SB-Tank-Logo setzt eine ausdrückliche Markenangabe voraus. Das Logo von Tankpoint Moordorf gilt nur für die Auricher Straße 100 in 26624 Südbrookmerland. Für „Roth“ in Deutschland muss der Stationsname auf Adolf Roth oder Roth Energie verweisen.
+
 ### Logos ergänzen
 
 1. Die aktuelle Marke und die Nutzungsbedingungen der Vorlage prüfen. Eine Vektordatei oder ein Rasterbild mit mindestens 128 Pixeln an der langen Seite verwenden.
 2. Das Motiv proportional auf transparentem Grund platzieren. Als optimiertes PNG mit 192 × 192 Pixeln und höchstens 10 KiB speichern. Rund beschnitten auf weißem Grund bei 42 Pixeln mit Statuspunkt und bei 22 Pixeln ohne Punkt prüfen.
-3. Den Anzeigenamen mit dem Dateinamen ohne Endung in `LOGOS` eintragen. Angaben zu Urheber, Lizenz, Quelle und Änderungen für Bilder mit Nachweispflicht in den [Bildnachweisen](public/logos.html) ergänzen.
+3. Den Anzeigenamen mit dem Dateinamen ohne Endung in `LOGOS` eintragen. Standortgebundene Logos in `logoFile` zuordnen und in [den Tests](test/stations.test.js) mit einer passenden und einer abweichenden Station prüfen. Angaben zu Urheber, Lizenz, Quelle und Änderungen für Bilder mit Nachweispflicht in den [Bildnachweisen](public/logos.html) ergänzen.
 4. `npm run build` und `npm test` ausführen. Die App speichert die neuen Bilder beim nächsten Update auch für den Offlinebetrieb.
 
 ### Weitere Logos mit Logo.dev prüfen

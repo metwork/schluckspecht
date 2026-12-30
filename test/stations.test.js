@@ -67,7 +67,8 @@ test('Jede Schreibweise im Markenkatalog führt eindeutig zum Anzeigenamen und e
   }
 });
 
-const logoFiles = new Set();
+const moordorf = { country: 'DE', brand: 'Tankpoint', postCode: 26624, street: 'Auricher Str.', houseNumber: '100' };
+const logoFiles = new Set([brandOf(moordorf).logo]);
 for (const country of ['DE', 'AT', 'IT']) {
   for (const brand of BRAND_NAMES.flat()) {
     const { logo } = brandOf({ brand, country });
@@ -102,7 +103,7 @@ test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise
   for (const [brand, expected, file] of [
     ['OIL! (Automatenstation)', 'OIL!', 'oil'], ['SUPOL Tank', 'Supol', 'supol'], ['bft Huber', 'bft', 'bft'],
     ['Raiffeisen-Tankstelle Detmold', 'Raiffeisen', 'raiffeisen'], ['Tankstelle Hoyer', 'Hoyer', 'hoyer'], ['Q 1', 'Q1', 'q1'],
-    ['SB-TANK', 'SB Tank'], ['ED-Tankstelle', 'ED', 'ed'], ['Tankpool 24', 'tankpool24', 'tankpool24'],
+    ['SB-TANK', 'SB Tank', 'sb-tank'], ['ED-Tankstelle', 'ED', 'ed'], ['Tankpool 24', 'tankpool24', 'tankpool24'],
     ['AS24', 'AS 24', 'as-24'], ['VR PLUS', 'VR PLUS Energie', 'vr-plus-energie'],
     ['Petrolgamma', 'Petrol Gamma', 'petrol-gamma'], ['bpetrol', 'B-Petrol', 'b-petrol'],
     ['BP Troppacher', 'BP', 'bp'], ['PITTL - Diesel Hi-Tech', 'PITTL'], ['AVANTI - Rum Siemensstraße 1', 'Avanti', 'avanti'],
@@ -125,6 +126,31 @@ test('Marken werden auch mit Betreiber, Ortszusatz und abweichender Schreibweise
 
 test('Bei mehrdeutigen Marken zählen Land und regionaler Name', () => {
   const logo = (country, brand) => brandOf({ country, brand }).logo;
+  assert.equal(logo('DE', 'Access Tankstelle'), '/brands/access.png');
+  assert.equal(logo('IT', 'Access'), undefined);
+  assert.equal(logo('IT', 'ACTON 1Q'), '/brands/acton1q.png');
+  assert.equal(logo('IT', 'Acton'), '/brands/acton1q.png');
+  assert.equal(logo('DE', 'Acton1Q'), undefined);
+  assert.equal(logo('DE', 'ELAN-Tankstelle'), '/brands/elan.png');
+  assert.equal(logo('IT', 'Elan'), undefined);
+  assert.equal(logo('DE', 'BK-Tankstelle'), '/brands/bk.png');
+  assert.equal(logo('DE', 'BK Benzin Kontor AG'), '/brands/bk.png');
+  assert.equal(logo('AT', 'BK'), undefined);
+  assert.equal(logo('AT', 'DISK'), '/brands/disk.png');
+  assert.equal(logo('AT', 'Gutmann Disk Tankstelle'), '/brands/disk.png');
+  assert.equal(logo('AT', 'Diskont Tankstelle'), undefined);
+  assert.equal(logo('AT', 'HOFER Diskont'), '/brands/hofer-diskont.png');
+  assert.equal(logo('AT', 'IQ'), '/brands/iq.png');
+  assert.equal(logo('AT', 'iQ Tankstelle Mayrhofen'), '/brands/iq.png');
+  assert.equal(logo('AT', 'IQOS'), undefined);
+  assert.equal(logo('AT', 'PINK - so pink, so clever'), '/brands/pink.png');
+  assert.equal(logo('AT', 'Pink'), '/brands/pink.png');
+  assert.equal(logo('AT', 'pink Tankstelle Eferding'), '/brands/pink.png');
+  assert.equal(logo('AT', 'PINK – Traun'), '/brands/pink.png');
+  assert.equal(logo('AT', 'Pink Elephant'), undefined);
+  assert.equal(logo('DE', 'Pink'), undefined);
+  assert.equal(logo('DE', 'SB‑Tanken'), '/brands/sb-tank.png');
+  assert.equal(logo('AT', 'SB Tank'), undefined);
   assert.equal(logo('DE', 'PM'), '/brands/pm-de.png');
   assert.equal(logo(undefined, 'PM Pfennings'), '/brands/pm-de.png');
   assert.equal(logo('IT', 'PM'), undefined);
@@ -137,12 +163,33 @@ test('Bei mehrdeutigen Marken zählen Land und regionaler Name', () => {
   assert.equal(logo('AT', 'Lagerhaus Genol Altenberg'), '/brands/genol.png');
 });
 
+test('Lokale Logos bleiben auf den passenden Standort oder Betreiber begrenzt', () => {
+  const logo = (changes) => brandOf({ ...moordorf, ...changes }).logo;
+  assert.equal(logo({}), '/brands/tankpoint-moordorf.png');
+  assert.equal(logo({ brand: 'Freie Tankstelle', name: 'tankpoint Tankstelle', street: 'Auricher Straße', houseNumber: 100 }),
+    '/brands/tankpoint-moordorf.png');
+  assert.equal(logo({ brand: 'Tank Point', postCode: '26624', street: 'AURICHER STRASSE 100', houseNumber: '' }),
+    '/brands/tankpoint-moordorf.png');
+  assert.equal(logo({ brand: 'SCORE', houseNumber: '96' }), '/brands/score.png');
+  for (const changes of [{ country: 'AT' }, { street: 'Andere Straße' }, { houseNumber: '96' }, { postCode: 26625 }]) {
+    assert.equal(logo(changes), undefined);
+  }
+  assert.equal(brandOf({ brand: 'Tankpoint' }).logo, undefined);
+  assert.equal(brandOf({ brand: 'Roth', name: 'Tankstelle Adolf ROTH GmbH' }).logo, '/brands/roth-energie.png');
+  assert.equal(brandOf({ brand: 'Roth', name: 'ROTH Energie' }).logo, '/brands/roth-energie.png');
+  assert.equal(brandOf({ brand: 'Roth', name: 'Roth Station' }).logo, undefined);
+  assert.equal(brandOf({ country: 'AT', brand: 'Roth', name: 'Roth Energie' }).logo, undefined);
+});
+
 test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen keine Stationsnamen', () => {
   for (const brand of [
     'Total Erg', 'Star Oil', 'Agip-Ip', 'Som/Omv', 'Jet A-1', 'AVGAS, MOGAS, JET A1',
     'Raiffeisen Westfalen', 'Q8 Easy', 'General Oil', 'Supolstadt', 'teamwork', 'BNC ex Retitalia',
   ]) {
     assert.equal(brandOf({ brand }).logo, undefined, brand);
+  }
+  for (const brand of ['', 'Freie Tankstelle', 'SB', 'SB-Tankstelle', 'SB Tankautomat']) {
+    assert.equal(brandOf({ country: 'DE', brand, name: 'SB Tank' }).logo, undefined, brand);
   }
   for (const name of ['GO West', 'ED Müller', 'Oiland', 'BPunkt', 'Diskont', 'Oil Italia', 'Supolstadt']) {
     assert.equal(brandOf({ name }).name, name);
@@ -152,7 +199,7 @@ test('Ähnliche Namen bekommen kein fremdes Logo und kurze Marken verdrängen ke
 });
 
 test('andere Tankstellen bekommen Name und Kürzel', () => {
-  assert.deepEqual(brandOf({ brand: 'BK', name: 'BK Huber' }), { name: 'BK', initials: 'BK' });
+  assert.deepEqual(brandOf({ brand: 'BC', name: 'BC Huber' }), { name: 'BC', initials: 'BC' });
   assert.deepEqual(brandOf({ brand: 'Lagerhaus' }), { name: 'Lagerhaus', initials: 'LA' });
   assert.deepEqual(brandOf({ brand: 'Freie Tankstelle', name: 'TANKHOF MÜLLER' }), { name: 'Tankhof Müller', initials: 'TM' });
   assert.deepEqual(brandOf({ brand: '', name: '' }), { name: 'Tankstelle', initials: 'TA' });

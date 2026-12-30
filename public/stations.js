@@ -212,13 +212,31 @@ const LOGOS = new Map([
 
 // Gleichlautende Markennamen können je nach Land zu anderen Betreibern gehören.
 // „Unser Lagerhaus“ bezeichnet nur einen Teil der österreichischen Lagerhäuser.
-function logoFile(name, text, country) {
+function logoFile(name, text, station) {
+  const country = countryOf(station);
   if (country === 'DE') {
+    if (name === 'Access') return 'access';
+    if (name === 'BK' || name === 'BK Benzin-Kontor AG' || name === 'BK Benzin Kontor AP') return 'bk';
+    if (name === 'Elan') return 'elan';
     if (name === 'PM' || name === 'PM Pfennings' || name === 'PM Pfennigs') return 'pm-de';
+    if (name === 'Roth' && /\b(?:adolf roth|roth[ -]energie)\b/.test(brandKey(station.name ?? ''))) return 'roth-energie';
+    // „SB“ im Stationsnamen beschreibt häufig nur die Selbstbedienung.
+    if (name === 'SB Tank' && names.get(brandKey(station.brand ?? '')) === name) return 'sb-tank';
     if (name === 'Sprint') return 'sprint';
+    // Das Motiv trägt den Ortsnamen. Andere Tankpoints haben eigene Betreiber.
+    if (name === 'Tankpoint' && String(station.postCode) === '26624' &&
+        /^auricher str(?:\.?|aße|asse) 100$/i.test(streetOf(station))) return 'tankpoint-moordorf';
   }
-  if (country === 'IT' && name === 'AP') return 'ap-it';
-  if (country === 'AT' && name === 'Lagerhaus' && /\bunser lagerhaus\b/.test(brandKey(text))) return 'lagerhaus';
+  if (country === 'IT') {
+    if (name === 'Acton1Q' || name === 'Acton') return 'acton1q';
+    if (name === 'AP') return 'ap-it';
+  }
+  if (country === 'AT') {
+    if (name === 'DISK' || name === 'Gutmann Disk Tankstelle') return 'disk';
+    if (name === 'iQ') return 'iq';
+    if (name === 'Lagerhaus' && /\bunser lagerhaus\b/.test(brandKey(text))) return 'lagerhaus';
+    if (name === 'Pink') return 'pink';
+  }
   return LOGOS.get(name);
 }
 
@@ -273,10 +291,11 @@ const withLocation = new Set([
 const prefixes = [...names].filter(([, name]) => withLocation.has(name))
   .sort(([a], [b]) => b.length - a.length);
 
-function catalogName(text) {
+function catalogName(text, country) {
   const key = brandKey(text);
   if (names.has(key)) return names.get(key);
   const site = key.replace(/^(?:sb[ -])?tankstelle\s+(?:am\s+)?/, '');
+  if (country === 'AT' && /^pink(?:[ -]+tankstellen?\b|\s*[-(]|,)/.test(site)) return 'Pink';
   const base = site.replace(/[ -]+(?:sb[ -])?(?:tankstellen?|tankautomat|automatenstation|station|tanken|tank)$/, '');
   return names.get(site) ?? names.get(base) ??
     prefixes.find(([prefix]) => site.startsWith(prefix) && /[\s,;/(-]/.test(site[prefix.length]))?.[1];
@@ -290,8 +309,8 @@ export function brandOf(station) {
   const text = (NO_BRAND.test(brand) && station.name?.trim()) || brand;
   // Vollständige Namen wie „Total Erg“ haben Vorrang vor den Logos für
   // einzelne Wörter. Ohne hinterlegtes Bild wird keine Bild-URL erzeugt.
-  const match = catalogName(text) ?? inText.find(([pattern]) => pattern.test(text))?.[1];
-  const file = logoFile(match, text, countryOf(station));
+  const match = catalogName(text, countryOf(station)) ?? inText.find(([pattern]) => pattern.test(text))?.[1];
+  const file = logoFile(match, text, station);
   if (file) return { name: match, logo: `/brands/${file}.png`, shape: padding.get(file) ?? '' };
   const name = match || tidy(text) || 'Tankstelle';
   return { name, initials: initialsOf(name) };
@@ -316,6 +335,6 @@ export function tidy(text) {
     .replace(/\p{L}+/gu, (word, at) => (at && SMALL_WORDS.has(word) ? word : word[0].toUpperCase() + word.slice(1)));
 }
 
-export const streetOf = (s) => [tidy(s.street), (s.houseNumber ?? '').trim()].filter(Boolean).join(' ');
+export const streetOf = (s) => [tidy(s.street), String(s.houseNumber ?? '').trim()].filter(Boolean).join(' ');
 export const cityOf = (s) =>
   [s.postCode && String(s.postCode).padStart(s.country === 'AT' ? 4 : 5, '0'), tidy(s.place)].filter(Boolean).join(' ');
