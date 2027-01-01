@@ -1,10 +1,9 @@
-// Rechnen und Benennen rund um den Preisverlauf, ohne Zugriff auf die Seite.
-// Ein Verlauf ist eine Liste von [von, bis, Preis] für eine Sorte. Der Server
-// macht daraus die Abschnitte, die das Diagramm zeichnet.
+// Price history calculations and labels independent of the DOM. Each fuel grade has a list of [from, to,
+// price] intervals. The server converts them into chart sections.
 const DAY = 86_400_000;
 
-// Bis zu einer Woche zeigt eine Linie jeden Preis. Darüber wäre sie nur noch
-// Gezappel, darum steht dort je Tag oder Woche (`span`) ein Balken.
+// Plot every price for up to a week. For longer periods, show the range as a bar per day or week
+// (`span`).
 export const RANGES = {
   day: { name: 'Tag', title: 'letzte 24 Stunden', days: 1 },
   week: { name: 'Woche', title: 'letzte 7 Tage', days: 7 },
@@ -12,7 +11,7 @@ export const RANGES = {
   year: { name: 'Jahr', title: 'Spanne je Woche', days: 364, span: 7 },
 };
 
-// Tipp, Diagramm und Favoriten teilen sich denselben Tagesverlauf pro Preisstand.
+// Advice, charts and favorites share the daily history for a given price timestamp.
 export function createHistoryLoader(load) {
   const days = new Map();
   return (params, time) => {
@@ -28,13 +27,13 @@ export function createHistoryLoader(load) {
   };
 }
 
-// Die Mitternacht davor, wahlweise ein paar Tage früher oder später
+// Local midnight with an optional offset in days.
 function midnight(time, days = 0) {
   const date = new Date(time);
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days).getTime();
 }
 
-// Der Tag reicht bis jetzt, alles Längere zeigt ganze Kalendertage bis heute Nacht.
+// The daily view ends now. Longer ranges include whole calendar days through tonight.
 export function timeFrame({ days }, now) {
   return days === 1 ? { from: now - DAY, to: now } : { from: midnight(now, 1 - days), to: midnight(now, 1) };
 }
@@ -42,7 +41,7 @@ export function timeFrame({ days }, now) {
 const within = (history, { from, to }) =>
   history.filter(([since, until]) => since < to && (until > from || since >= from));
 
-// Die Abschnitte des Diagramms: jeder Preis einzeln oder die Spanne je Balken
+// Return individual prices for lines or the price range for each bar.
 export function sections(history, { span }, frame) {
   if (!span) {
     return within(history, frame).map(([since, until, price]) => ({
@@ -58,7 +57,7 @@ export function sections(history, { span }, frame) {
   return bars;
 }
 
-// Der tiefste und der höchste Preis im Zeitraum, jeweils beim letzten Mal
+// Use the latest occurrence of the lowest and highest prices in the interval.
 export function extremes(history, frame) {
   const shown = within(history, frame);
   const last = (price) => shown.findLast((period) => period[2] === price);
@@ -66,8 +65,7 @@ export function extremes(history, frame) {
   return { low: last(Math.min(...prices)), high: last(Math.max(...prices)) };
 }
 
-// Runde Preise für die Achse, höchstens sechs. Sie umfasst mindestens vier Cent,
-// damit nicht schon ein Cent wie ein Preissprung aussieht.
+// Use at most six rounded axis ticks. Span at least four cents so a one-cent change stays in proportion.
 export function priceTicks(shown) {
   const low = Math.min(...shown.map((s) => s.low)) * 100;
   const high = Math.max(...shown.map((s) => s.high)) * 100;
@@ -91,8 +89,8 @@ const month = format({ month: 'short' });
 const shortDate = format({ day: 'numeric', month: 'numeric' });
 const longDate = format({ day: 'numeric', month: 'long' });
 
-// Beschriftung der Zeitachse: Uhrzeiten, Wochentage, Montage oder Monate. Mit `line`
-// gehört eine Linie ins Diagramm, beim Tag an die Uhrzeit, bei der Woche zwischen die Tage.
+// Label hours, weekdays, Mondays or months. With `line`, draw a grid line at the hour in daily view or
+// between days in weekly view.
 export function timeTicks({ days }, { from, to }) {
   const ticks = [];
   for (let start = midnight(from); start < to; start = midnight(start, 1)) {
@@ -106,7 +104,7 @@ export function timeTicks({ days }, { from, to }) {
   return ticks.filter(({ time }) => time >= from && time <= to);
 }
 
-// Wann ein Abschnitt galt: "Fr., 19:30 bis 21:15 Uhr", "Fr., 18. Dez." oder "12. Dez. bis 18. Dez."
+// Label a section with a time range, a single date or a date range.
 export function periodText({ span }, { from, to }) {
   if (span === 1) return weekdayDate(from);
   if (span) return `${date(from)} bis ${date(midnight(to, -1))}`;
@@ -114,7 +112,7 @@ export function periodText({ span }, { from, to }) {
   return `${moment(from)} bis ${midnight(from) === midnight(to) ? clock(to) : moment(to)} Uhr`;
 }
 
-// Wann es den tiefsten oder höchsten Preis gab
+// Indicate when the highest or lowest price applied.
 export function extremeText({ span }, [since, until], { from }) {
   if (span) return `am ${date(Math.max(since, from))}`;
   return since < from ? `bis ${moment(until)}` : `ab ${moment(since)}`;

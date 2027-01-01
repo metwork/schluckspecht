@@ -3,8 +3,8 @@ import sharp from 'sharp';
 const SIZE = 192;
 const WHITE = '#fff';
 
-// Für den weißen Logokreis den tatsächlichen Bildinhalt vermessen. Die äußeren
-// Pixel sind häufig schon weiß oder transparent, teils mit viel Rand auf einer Seite.
+// Measure the visible artwork for the white logo circle. Many images have white or transparent margins,
+// sometimes mostly on one side.
 function measure(data, width, height) {
   let left = width, top = height, right = -1, bottom = -1;
   let ink = 0;
@@ -23,8 +23,8 @@ function measure(data, width, height) {
   return { left, top, width: right - left + 1, height: bottom - top + 1, ink };
 }
 
-// Auf weißem Grund prüfen, ohne eine von der API hochskalierte Datei als
-// Nachweis für die Größe der ursprünglichen Rastergrafik zu akzeptieren.
+// Check contrast on white. An API-upscaled image cannot establish the resolution of the original raster
+// image.
 export async function prepareLogo(bytes, source) {
   if (!source || !Number.isInteger(source.width) || !Number.isInteger(source.height) ||
       source.width <= 0 || source.height <= 0) throw new Error('Originalmaße fehlen.');
@@ -45,8 +45,8 @@ export async function prepareLogo(bytes, source) {
   if (ink < width * height * 0.06) warnings.push('Wenig sichtbare Fläche');
   if (Math.max(width / height, height / width) > 4) warnings.push('Sehr schmales Motiv');
 
-  // Der Rahmen hat 42 px Durchmesser, der Statuspunkt 14 px bei (39, 39).
-  // Die Diagonale des Motivs muss in den verbleibenden Kreis passen.
+  // The frame is 42 px across, with a 14 px status dot centered at (39, 39). Fit the artwork's diagonal
+  // inside the remaining circle.
   const scale = Math.min(1, 166 / Math.hypot(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
@@ -60,7 +60,7 @@ export async function prepareLogo(bytes, source) {
   for (const colours of [256, 128, 64, 32, 16]) {
     const png = await image.clone().png({ palette: true, colours, dither: 0, compressionLevel: 9 }).toBuffer();
     if (png.length > 10 * 1024) continue;
-    // Auch nach der Farbreduktion muss in der kleinen Ansicht etwas sichtbar sein.
+    // The thumbnail must remain visible after color quantization.
     const small = await sharp(png).resize(22).flatten({ background: WHITE }).raw().toBuffer();
     const visible = measure(small, 22, 22).ink;
     let contrast = 0;

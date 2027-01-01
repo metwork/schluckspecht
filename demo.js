@@ -1,12 +1,11 @@
-// Erfundene Tankstellen, solange kein API-Schlüssel gesetzt ist.
-// Jede Rasterzelle ergibt immer dieselbe Tankstelle und jede Stunde ihren Preis,
-// damit auch Favoriten und Preisverlauf ohne Speicher funktionieren.
+// Generate sample stations when no API key is configured. Each grid cell yields a consistent station and
+// hourly price so favorites and history work without storage.
 import { distanceKm } from './public/stations.js';
 
 const CELL = 0.02;
 const HOUR = 3_600_000;
 const BRANDS = ['Zapfhahn', 'Literweise', 'Tropfen', 'Kanister', 'Reserve', 'Volle Pulle'];
-// So viele Cent liegt der Preis im Lauf eines Tages über seinem Tiefstand am Abend.
+// Price in cents above the evening low for each hour of the day.
 const DAILY = [6, 6, 6, 5, 5, 11, 10, 9, 7, 6, 5, 9, 12, 9, 7, 5, 4, 7, 5, 3, 1, 0, 3, 6];
 
 function random(row, col, salt) {
@@ -69,7 +68,7 @@ export function demoPrices(ids, time) {
   return prices;
 }
 
-// Wie die Antwort von Tankerkönig auf die Frage nach einer einzelnen Tankstelle
+// Match the Tankerkönig response for a single station.
 export function demoHours(id) {
   if (stationById(id, 0)?.isOpen && id.at(-1) % 3 === 0) return { wholeDay: true, openingTimes: [], overrides: [] };
   const time = (text, start, end) => ({ text, start: `${start}:00`, end: `${end}:00` });
@@ -80,7 +79,7 @@ export function demoHours(id) {
   };
 }
 
-// Wie recorder.read: [von, bis, Preis], gleiche Preise zusammengefasst
+// Match recorder.read with [from, to, price] intervals, merging equal prices.
 export function demoHistory(id, fuel, from, to) {
   const periods = [];
   for (let time = Math.floor(from / HOUR) * HOUR; time < to; time += HOUR) {

@@ -47,7 +47,7 @@ test('Umkreissuche: eine Anfrage für alle Tankstellen, danach Cache', async (t)
   assert.equal(api.calls[0].searchParams.get('rad'), '25');
 
   await get('/api/stations?lat=49.45211&lng=11.07671&radius=10');
-  // Auch ein anderer Umkreis braucht keine neue Abfrage.
+  // Changing the radius also reuses the cached response.
   assert.equal((await get(LIST.replace('=10', '=25'))).json().stations.length, 81);
   assert.equal(api.calls.length, 1);
   time = 5 * 60_000;
@@ -176,14 +176,14 @@ test('Dateien außerhalb von public sind nicht abrufbar', async (t) => {
 test('direkte Browseraufrufe der internen Links liefern die App und lassen andere Pfade unverändert', async (t) => {
   const get = await start(t);
   const home = (await get('/')).text;
-  for (const path of ['/karte', '/favoriten', '/suche', '/hinweise', '/tankstelle/at-75?lat=47.27&lng=11.39']) {
+  for (const path of ['/map', '/favorites', '/search', '/info', '/station/at-75?lat=47.27&lng=11.39']) {
     const page = await get(path);
     assert.equal(page.status, 200);
     assert.equal(page.text, home);
     if (!path.includes('?')) assert.ok(home.includes(`href="${path}"`));
   }
   assert.notEqual((await get('/logos.html')).text, home);
-  for (const path of ['/tankstelle/a/b', '/unbekannt', '/api/fehlt']) assert.equal((await get(path)).status, 404);
+  for (const path of ['/station/a/b', '/unknown', '/api/missing']) assert.equal((await get(path)).status, 404);
 });
 
 test('zur Kopie auf dem Gerät gehören alle Dateien der App', async (t) => {
@@ -197,7 +197,7 @@ test('zur Kopie auf dem Gerät gehören alle Dateien der App', async (t) => {
     '/', '/main.js', '/routes.js', '/style.css', '/vendor/leaflet.js', '/brand-names.js',
     '/brands/aral.png', '/brands/supol.png', '/logos.html',
   ]) assert.ok(files.includes(file), file);
-  // Seine eigene Kopie verwaltet der Browser.
+  // The browser manages its own copy of the service worker.
   assert.ok(!files.includes('/sw.js'));
   for (const file of files) assert.equal((await get(file)).status, 200, file);
 });
@@ -223,7 +223,7 @@ test('ohne Schlüssel: Beispieldaten, die in Liste und Preisabfrage übereinstim
   assert.equal(prices[first.id].e5, first.e5);
   const { sections } = (await get(`/api/history?id=${first.id}&fuel=e5&range=week`)).json();
   assert.equal(sections.at(-1).low, first.e5);
-  // Was gerade geschlossen ist, hat nicht rund um die Uhr offen.
+  // A station currently closed cannot be open 24 hours a day.
   for (const { id, isOpen } of list.stations) {
     const { wholeDay, openingTimes } = (await get(`/api/hours?id=${id}`)).json();
     assert.ok(wholeDay ? isOpen : openingTimes.length, id);
@@ -256,8 +256,8 @@ test('mehr als 30 Abfragen in fünf Minuten gehen nicht hinaus', async (t) => {
   assert.equal((await get(place(30))).status, 503);
   assert.equal(api.calls.length, 30);
 
-  // Fünf Minuten nach der ersten Abfrage ist wieder eine frei. Ist auch sie
-  // verbraucht, gibt es für bekannte Orte die alten Preise.
+  // One request becomes available five minutes after the first call. Once used, known locations fall
+  // back to cached prices.
   time = 5 * 60_000;
   assert.equal((await get(place(30))).status, 200);
   assert.equal((await get(LIST)).json().stale, true);
@@ -308,7 +308,7 @@ test('gemerkte Orte fragt der Server alle 15 Minuten von selbst ab', async (t) =
     }
   };
 
-  // Eine Suche allein genügt nicht.
+  // A search alone does not trigger polling.
   await get(LIST);
   wait(30);
   assert.equal(api.calls.length, 1);
@@ -337,7 +337,7 @@ test('ohne Aufzeichnung gibt es trotzdem Preise', async (t) => {
     assert.equal(response.status, 503);
     assert.match(response.text, /zeichnet gerade keine Preise auf/);
   }
-  // Vergessen geht immer.
+  // Removing a saved place is always allowed.
   assert.equal((await none(WATCH, 'DELETE')).status, 200);
 });
 
@@ -444,7 +444,7 @@ test('Österreich ergänzt die fehlende Sorte über die Stations-ID und behält 
     if (params.get('latitude') === '48.208') {
       return Response.json(params.get('fuelType') === 'SUP' ? [austrianStation(url)] : []);
     }
-    // Zwei direkt benachbarte Stationen, ein weiterer Treffer außerhalb des Suchkreises.
+    // Two adjacent stations and one more result outside the search radius.
     const rows = [austrianStation(url, 43, 48.2101), austrianStation(url, 44, 48.32)];
     if (params.get('fuelType') === 'DIE') rows.push(austrianStation(url));
     return Response.json(rows);

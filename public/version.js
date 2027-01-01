@@ -1,4 +1,4 @@
-// Der Tag der letzten Änderung am Programm und der Fingerabdruck seiner Dateien.
-// Beide erneuert `npm run build`, siehe scripts/build.js.
-export const version = '2027.01.01-2';
-export const fingerprint = 'c6a7d3fc3c15';
+// The date of the last application change and the file fingerprint. Run `npm run build` to update both.
+// See scripts/build.js.
+export const version = '2027.01.01-3';
+export const fingerprint = '5ef1921a25e7';

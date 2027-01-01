@@ -1,16 +1,16 @@
-// Hält eine Kopie der App auf dem Gerät. So startet sie sofort, auch bei schlechtem
-// Netz. `version`, `files` und `appPage` stellt der Server diesem Skript voran, siehe app.js.
+// Cache the app on the device so it starts quickly even on slow connections. The server prepends
+// `version`, `files` and `appPage` to this script in app.js.
 const PREFIX = 'schluckspecht-';
 const CACHE = PREFIX + version;
 
-// Zum Installieren müssen alle Dateien da sein, sonst bleibt es bei der alten Version.
+// Install only after all files have loaded successfully. Otherwise keep the old version.
 self.addEventListener('install', (event) => {
   const fresh = files.map((file) => new Request(file, { cache: 'reload' }));
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(fresh)));
 });
 
-// Eine offene Seite braucht die Dateien ihrer eigenen Version. Darum übernimmt eine neue
-// erst, wenn die Seite darum bittet, um sich gleich danach neu zu laden, siehe update.js.
+// Open tabs need the files matching their current version. Activate the new worker only when a page
+// requests it immediately before reloading. See update.js.
 self.addEventListener('message', () => self.skipWaiting());
 
 self.addEventListener('activate', (event) => {
@@ -21,7 +21,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(Promise.all([self.clients.claim(), clean()]));
 });
 
-// Preise kommen immer vom Server, Kartenkacheln von OpenStreetMap.
+// Always fetch prices from the server and map tiles from OpenStreetMap.
 self.addEventListener('fetch', (event) => {
   const { origin, pathname } = new URL(event.request.url);
   const file = appPage.test(pathname) ? '/' : pathname;

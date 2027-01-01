@@ -1,5 +1,4 @@
-// Kleine Bausteine der Oberfläche. Texte kommen immer über textContent in die
-// Seite, weil Namen und Adressen aus fremden Daten stammen.
+// Small UI components. Insert external station names and addresses as plain text.
 import { brandOf, initialsOf, priceText } from './stations.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -23,10 +22,10 @@ export function svg(tag, props, ...children) {
   return node;
 }
 
-// Die Symbole stehen als <symbol> in index.html.
+// The SVG symbols are defined in index.html.
 export const icon = (name) => svg('svg', { class: 'icon', 'aria-hidden': 'true' }, svg('use', { href: `#i-${name}` }));
 
-// 1.739 -> "1,73" mit hochgestellter 9, wie am Preismast.
+// Display 1.739 as "1,73" with a superscript 9, like a station price sign.
 export function priceNode(value) {
   if (value == null) return el('span', { class: 'price' }, '–');
   const text = priceText(value);

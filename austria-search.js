@@ -8,8 +8,8 @@ const FUELS = ['super95', 'diesel'];
 const point = (s) => ({ lat: Number(s.lat.toFixed(3)), lng: Number(s.lng.toFixed(3)) });
 const key = (s) => `${s.lat}:${s.lng}`;
 
-// Ein OSM-Punkt ist nur eine Suchhilfe. In unmittelbarer Nähe einer E-Control-
-// Station entfällt der zusätzliche Punkt. Preise werden nie nach Nähe übertragen.
+// OSM points help locate stations. Hide an extra point near an E-Control station. Never assign prices
+// based on proximity.
 function addSites(stations, sites) {
   const result = [...stations];
   for (const site of sites) {
@@ -18,9 +18,8 @@ function addSites(stations, sites) {
   return result;
 }
 
-// Zuerst eine fehlende Sorte bei schon bekannten Stationen ergänzen. Danach
-// einen Punkt mit möglichst vielen noch nicht erfassten Nachbarn auswählen.
-// Die zweite gleichzeitige Abfrage soll einen anderen Bereich abdecken.
+// Fill missing grades at known stations first. Then pick a point with as many uncovered neighbors as
+// possible. Use the second concurrent request for a different area.
 function nextPoints(stations, fuel, tried) {
   const candidates = stations.filter((s) => s[fuel] == null && !tried(s, fuel));
   const other = fuel === 'diesel' ? 'super95' : 'diesel';
@@ -44,7 +43,7 @@ export function createAustriaSearch({ now, request, sites, record }) {
   const expanding = new Map();
   const attempts = new Map();
   const observations = new Map();
-  // Normale Ortswechsel und Detailabfragen behalten einen Teil des Budgets.
+  // Reserve part of the quota for changes of location and station details.
   const allowExtra = createLimit({ max: 20, span: TTL, now });
   let pauseUntil = 0;
 
@@ -68,8 +67,8 @@ export function createAustriaSearch({ now, request, sites, record }) {
     return { ...station, time: Math.min(...times), updated: entry.time, checked };
   }
 
-  // Diesel und Super haben getrennte Zeitstempel. Eine fehlende Meldung aus
-  // einer zweiten Trefferliste überschreibt keine noch aktuelle Beobachtung.
+  // Diesel and gasoline have separate timestamps. A missing price in another result set must not erase a
+  // recent observation.
   function observe(stations) {
     const time = now();
     const rows = [];
@@ -105,7 +104,7 @@ export function createAustriaSearch({ now, request, sites, record }) {
       observe(result.stations.filter((t) => distanceKm(place, t) <= REACH));
       return true;
     } catch {
-      // Bei Netzfehlern oder Drosselung nicht mit weiteren Abfragen nachsetzen.
+      // Stop sending requests after a network failure or rate limit.
       attempts.delete(key(place) + fuel);
       pauseUntil = now() + TTL;
       return false;
@@ -119,8 +118,8 @@ export function createAustriaSearch({ now, request, sites, record }) {
     let stations = list();
     let limited = false;
     const other = preferred === 'diesel' ? 'super95' : 'diesel';
-    // Kleine Schritte: Die erste Liste ist schon sichtbar, der Browser kann
-    // bei Ortswechsel aufhören, und dieselbe Abfrage nützt auch den Favoriten.
+    // Load in small batches so the first results appear quickly. The browser can stop when the location
+    // changes, and favorites can reuse the results.
     for (const order of [[preferred, other], [other, preferred]]) {
       const fuel = order.find((f) => !base.value.missing.includes(f) && stations.some((s) => s[f] == null && !tried(s, f)));
       if (!fuel) break;
@@ -160,7 +159,7 @@ export function createAustriaSearch({ now, request, sites, record }) {
     }
     if (quick) return { ...base, value: { ...base.value, stations: nearby() } };
 
-    // Zwei Geräte am selben Ort teilen sich auch die laufende Nachladerunde.
+    // Devices at the same location share an in-flight batch.
     const area = key(place) + ':' + radius;
     if (!expanding.has(area)) {
       expanding.set(area, expand(base, inside, nearby, preferred).finally(() => expanding.delete(area)));

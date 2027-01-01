@@ -15,7 +15,7 @@ const limit = Number(values.limit ?? targets.length);
 if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('--limit erwartet eine positive ganze Zahl.');
 if (values.only && !targets.some(row => row.id === values.only)) throw new Error('Unbekannte Kennung für --only.');
 
-// Auch bei einem späteren Lauf keine schon eingebauten Logos erneut abrufen.
+// Skip logos already included in the app on subsequent runs.
 const rows = targets.filter(row => !row.country.split('/').some(country => brandOf({ brand: row.name, country }).logo) &&
   !existsSync(join(root, 'public/brands', row.id + '.png')));
 for (const row of rows) {
@@ -43,7 +43,7 @@ if (!values.fetch) {
   const { getLogo } = await import('./api.js');
   mkdirSync(output, { recursive: true });
   for (const row of todo) {
-    // Fremde Fehlermeldungen können temporäre URLs enthalten.
+    // Upstream error messages may contain temporary URLs.
     const result = await getLogo(row, key).catch(() => ({ error: 'Netzwerk- oder Antwortfehler' }));
     if (result.png) {
       row.image = { query: row.query, source: result.source, warnings: result.warnings, bytes: result.png.length };
@@ -60,7 +60,7 @@ if (!values.fetch) {
 
 if (existsSync(output)) {
   const { report } = await import('./report.js');
-  // Die Suche nach Namen liefert gelegentlich dasselbe Logo für mehrere Anbieter.
+  // Name searches sometimes return the same logo for multiple providers.
   const groups = new Map();
   for (const row of rows.filter(row => row.image)) {
     const png = readFileSync(join(output, row.id + '.png'), 'base64');

@@ -10,7 +10,7 @@ test('Öffnungszeiten stehen je Gruppe von Tagen in einer Zeile', () => {
     ['Mo–Fr', '06:00–22:30'],
     ['Sonntag, Feiertag', '08:00–20:00'],
   ]);
-  // Mittags geschlossen
+  // Closed for lunch
   assert.deepEqual(rows(times('Mo-Fr', '07:00', '12:00'), times('Samstag', '08:00', '13:00'), times('Mo-Fr', '13:00', '18:30')), [
     ['Mo–Fr', '07:00–12:00, 13:00–18:30'],
     ['Samstag', '08:00–13:00'],

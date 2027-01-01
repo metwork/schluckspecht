@@ -1,5 +1,5 @@
-// E-Control liefert je Sorte eine eigene Liste. Reihenfolge und Treffer können
-// sich unterscheiden, und auch eine Tankstelle ohne Preis gehört auf die Karte.
+// E-Control returns a separate list for each fuel grade. Stations and ordering can differ. Keep stations
+// without a price on the map.
 const SEARCH = 'https://api.e-control.at/sprit/1.0/search/gas-stations/by-address';
 const TYPES = { SUP: 'super95', DIE: 'diesel' };
 
@@ -8,8 +8,7 @@ function hours(entries) {
   const wholeDay = new Set(times.map((h) => h.day)).size === 8 && times.every(
     ({ from, to }) => from === '00:00' && ['23:59', '24:00'].includes(to),
   );
-  // Gleiche Zeiten an aufeinanderfolgenden Wochentagen zusammenfassen.
-  // Feiertage und Tage mit mehreren Zeitfenstern bleiben einzeln stehen.
+  // Merge identical hours on consecutive weekdays. Keep holidays and days with split hours separate.
   const openingTimes = [];
   const days = ['MO', 'DI', 'MI', 'DO', 'FR', 'SA', 'SO'];
   for (let i = 0; i < times.length; i++) {

@@ -1,8 +1,7 @@
-// Pro Zeile zuerst der Anzeigename, danach gleichwertige Schreibweisen.
-// Die Liste enthält auch lokale Betreiber. Allgemeine Angaben wie „Freie Tankstelle“
-// und reine Kraftstoffbezeichnungen sind keine Marken.
-// DE, AT und IT, Stand 29.12.2026. Quellen und Lizenzen siehe README.md.
-// Enthält Daten © OpenStreetMap-Mitwirkende (ODbL 1.0) und MIMIT (IODL 2.0).
+// Each row starts with the display name followed by equivalent spellings. The list includes local
+// operators. Generic descriptions such as “independent gas station” and fuel names alone do not identify
+// brands. DE, AT and IT as of 2026-12-29. See README.md for sources and licenses. Includes data ©
+// OpenStreetMap contributors (ODbL 1.0) and MIMIT (IODL 2.0).
 export const BRAND_NAMES = [
   ['1a autoservice'],
   ['2P Carburanti'],

@@ -1,8 +1,8 @@
-// Die Karte mit Preisschildern. Leaflet kommt als globales `L` aus vendor/.
+// Price markers on the map. Leaflet exposes the global `L` from vendor/.
 import { el, priceNode } from './dom.js';
 import { brandOf, countryOf } from './stations.js';
 
-// So viel Platz braucht ein Preisschild. Was sich überlappt, wird zum Punkt.
+// Reserve this much space for each price label. Collapse overlapping labels to dots.
 const PIN_WIDTH = 60;
 const PIN_HEIGHT = 32;
 
@@ -22,22 +22,22 @@ export function createMap(container, { onSelect, onMove }) {
   let selected = null;
   let shown = null;
   let frame = '';
-  // Bewegt sich die Karte gerade, und wenn ja, von selbst?
+  // Track map movement and whether the app initiated it.
   let moving = false;
   let own = false;
-  // Stößt select() sie an, endet erst eine ältere Bewegung, bei Leaflet manchmal doppelt.
+  // When select() starts a new movement, Leaflet may finish the previous one twice.
   let starting = false;
 
   const visible = () => container.clientWidth > 0;
-  // Auf dem Handy schweben Sorten, Tankstelle und Menü über der Karte, hochkant
-  // oben und unten, quer links. Siehe style.css.
+  // On mobile, allow for fuel controls, station details and navigation over the map. They sit at the top
+  // and bottom in portrait and on the left in landscape. See style.css.
   function padding() {
     if (container.clientWidth < document.documentElement.clientWidth) return { paddingTopLeft: [30, 40], paddingBottomRight: [30, 30] };
     if (innerHeight > 480) return { paddingTopLeft: [16, document.getElementById('country').hidden ? 90 : 136], paddingBottomRight: [16, 175] };
     return { paddingTopLeft: [350, 40], paddingBottomRight: [16, 16] };
   }
 
-  // Die Mitte des Teils, den nichts verdeckt
+  // Center of the unobstructed area.
   function center() {
     const { paddingTopLeft: [left, top], paddingBottomRight: [right, bottom] } = padding();
     const { x, y } = map.getSize();
@@ -47,12 +47,12 @@ export function createMap(container, { onSelect, onMove }) {
 
   function declutter() {
     const taken = [];
-    // Das ausgewählte Schild hat Vorrang.
+    // Give the selected price label priority.
     for (const { id, marker } of pins.toSorted((a, b) => (b.id === selected) - (a.id === selected))) {
       const { x, y } = map.latLngToLayerPoint(marker.getLatLng());
       const free = !taken.some((t) => Math.abs(t.x - x) < PIN_WIDTH && Math.abs(t.y - y) < PIN_HEIGHT);
       marker.getElement().classList.toggle('dot', !free);
-      // Punkte liegen unter den Schildern.
+      // Layer dots below price labels.
       marker.setZIndexOffset(id === selected ? 20_000 : free ? 10_000 : 0);
       if (free) taken.push({ x, y });
     }
@@ -67,9 +67,9 @@ export function createMap(container, { onSelect, onMove }) {
     const bounds =
       whole && stations.length
         ? L.latLngBounds(stations.map((s) => [s.lat, s.lng]))
-        : // Der Rand des Umkreises darf überstehen, sonst ist er auf dem Handy winzig.
+        : // Let the search circle extend beyond the screen so it stays legible on mobile.
           L.latLng(place.lat, place.lng).toBounds(radius * 1500);
-    // War die Karte ausgeblendet, kennt Leaflet ihre Größe noch nicht.
+    // Leaflet needs to recalculate the size after the map becomes visible.
     map.invalidateSize({ animate: false });
     map.fitBounds(bounds, { maxZoom: 14, animate: false, ...padding() });
   }
@@ -84,8 +84,8 @@ export function createMap(container, { onSelect, onMove }) {
   new ResizeObserver(() => visible() && map.invalidateSize({ animate: false })).observe(container);
 
   return {
-    // `stations` kommt sortiert: Was vorn steht, behält bei Platzmangel sein Schild.
-    // `whole` zeigt alle Tankstellen statt des Umkreises.
+    // Earlier entries in the sorted `stations` list have priority when labels overlap. Use `whole` to
+    // fit all stations instead of the search radius.
     show(next) {
       shown = next;
       const { stations, place, radius, whole, fuel, level } = next;
@@ -98,7 +98,7 @@ export function createMap(container, { onSelect, onMove }) {
             iconSize: null,
           }),
           title: `${brandOf(s).name} · ${countryOf(s)}`,
-          // Dieselben Tankstellen stehen bedienbar in der Liste.
+          // The same stations are keyboard accessible in the list.
           keyboard: false,
         });
         marker.on('click', () => onSelect(s.id)).addTo(layer);
@@ -110,15 +110,15 @@ export function createMap(container, { onSelect, onMove }) {
       this.select(selected);
     },
 
-    // `reveal` rückt das Schild ins Bild, `covered` ist die Höhe, die unten zusätzlich verdeckt ist.
+    // Use `reveal` to bring the marker into view. The extra height obscured at the bottom is `covered`.
     select(id, { reveal = false, covered = 0 } = {}) {
       selected = id;
       for (const pin of pins) pin.marker.getElement().classList.toggle('selected', pin.id === id);
       declutter();
       const pin = reveal && visible() && pins.find((p) => p.id === id);
       if (!pin) return;
-      // Der Ort liegt an der Spitze des Schilds, es ragt seitlich und nach oben darüber
-      // hinaus. Links oben stehen neben der Liste noch die Knöpfe zum Vergrößern.
+      // The tip marks the location. Leave space above and on either side for the label, and at the top
+      // left for the zoom controls on desktop.
       const { paddingTopLeft: [left, top], paddingBottomRight: [right, bottom] } = padding();
       own = starting = true;
       map.panInside(pin.marker.getLatLng(), {

@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { prepareLogo } from './image.js';
 
 const endpoint = 'https://api.logo.dev/v2/brands/logo';
-// Beim ersten Abruf einer Domain kann die Auflösung länger als 15 Sekunden dauern.
+// The first lookup for a domain can take more than 15 seconds.
 const timeout = 45_000;
 const fatal = new Map([
   [401, 'Secret Key ungültig'],
@@ -22,8 +22,7 @@ async function readBytes(response, limit) {
   return Buffer.concat(chunks);
 }
 
-// Nur die API-Anfrage bekommt den Secret Key. Der zweite Aufruf nutzt allein
-// die kurzlebige Download-URL aus der API, ohne Weiterleitungen.
+// Send the secret key only to the API. Use the short-lived URL for the download and disable redirects.
 export async function getLogo(target, key, request = fetch, wait = sleep) {
   const lookup = new URL(endpoint);
   lookup.searchParams.set(target.type, target.query);

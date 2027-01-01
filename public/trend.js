@@ -1,10 +1,10 @@
-// Kleine Preisverläufe für den Tanktipp und die gemerkten Tankstellen.
+// Small price charts for fuel recommendations and saved stations.
 import { stepLine } from './chart.js';
 import { el, svg } from './dom.js';
 
 const HEIGHT = 40;
-const EDGE = 5; // Platz für Linie und Punkt
-const MIN_SPAN = 0.05; // Euro, sonst sähe schon ein Cent wie ein Preissprung aus.
+const EDGE = 5; // Space for the line and dot
+const MIN_SPAN = 0.05; // Euros. Keep a one-cent change in proportion.
 
 function draw({ sections, from, to }) {
   const values = sections.map((s) => s.low);
@@ -14,7 +14,7 @@ function draw({ sections, from, to }) {
   const [bottom, top] = [low - spare, high + spare];
   const x = (time) => ((time - from) / (to - from)) * 100;
   const y = (price) => EDGE + ((top - price) / (top - bottom)) * (HEIGHT - 2 * EDGE);
-  // Die Fläche reicht unter jedem lückenlosen Stück der Linie bis zum Rand.
+  // Fill the area below each continuous line segment down to the bottom edge.
   const area = sections.map((s) => `M${x(s.from)} ${HEIGHT}V${y(s.low)}H${x(s.to)}V${HEIGHT}z`);
   const last = sections.at(-1);
   return [
@@ -44,7 +44,7 @@ export function createTrends(load) {
     const node = trendLine();
     load({ id, fuel, range: 'day' }, time).then((history) => {
       if (history.sections.length) node.append(...draw(history));
-    }).catch(() => {}); // Ohne Verlauf bleibt der Platz leer.
+    }).catch(() => {}); // Leave the space blank if history is unavailable.
     return node;
   };
 }

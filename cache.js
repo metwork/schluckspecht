@@ -1,5 +1,4 @@
-// Zwischenspeicher, der Tankerkönig schont: gleiche Anfragen gehen höchstens
-// einmal pro `ttl` hinaus, und bei Fehlern gibt es die letzten bekannten Daten.
+// Send identical requests to Tankerkönig at most once per `ttl`. Return the last known data on failure.
 export function createCache({ ttl, maxEntries = 200, now = Date.now }) {
   const entries = new Map();
   const running = new Map();

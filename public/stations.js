@@ -1,10 +1,10 @@
-// Rechnen und Benennen rund um Tankstellen, ohne Zugriff auf die Seite.
+// Station calculations and formatting independent of the DOM.
 import { BRAND_NAMES } from './brand-names.js';
 
 export const FUELS = { e5: 'Super E5', e10: 'Super E10', super95: 'Super 95', diesel: 'Diesel' };
 export const FUELS_BY_COUNTRY = { DE: ['e5', 'e10', 'diesel'], AT: ['super95', 'diesel'] };
 
-// Ältere Favoriten haben kein Land und stammen immer von Tankerkönig.
+// Older favorites lack a country code and always come from Tankerkönig.
 export const countryOf = (s) => s.country ?? 'DE';
 export const supports = (s, fuel) => FUELS_BY_COUNTRY[countryOf(s)].includes(fuel);
 
@@ -18,7 +18,7 @@ export function distanceKm(a, b) {
 
 const hasPrice = (station, fuel) => station.isOpen === true && station[fuel] != null;
 
-// Geöffnete zuerst, dann nach Preis, bei gleichem Preis die nähere.
+// Sort open stations first, then by price and finally by distance.
 const byPrice = (fuel) => (a, b) =>
   hasPrice(b, fuel) - hasPrice(a, fuel) ||
   Number(a.isOpen === false) - Number(b.isOpen === false) ||
@@ -29,17 +29,16 @@ export function sortStations(stations, fuel, order) {
   return stations.toSorted(order === 'distance' ? (a, b) => a.distance - b.distance : byPrice(fuel));
 }
 
-// Vergleicht alle geöffneten Tankstellen: die günstigste, der Durchschnitt und
-// eine Funktion, die den Preis einer Tankstelle in die Spanne einordnet.
+// Find the cheapest open station, the average price and each station's position in the price range.
 export function comparePrices(stations, fuel) {
   const open = stations.filter((s) => hasPrice(s, fuel)).sort(byPrice(fuel));
   if (!open.length) return { best: null, average: null, level: () => '' };
   const min = open[0][fuel];
-  // Liegen alle dicht beieinander, ist keine davon teuer.
+  // Treat small differences as insignificant when all prices are close.
   const span = Math.max(open.at(-1)[fuel] - min, 0.06);
   return {
     best: open[0],
-    // E-Control nennt vor allem die günstigen Preise. Der Schnitt wäre verzerrt.
+    // E-Control mainly reports the lowest prices, which would skew the average.
     average: open.some((s) => s.country === 'AT') ? null : open.reduce((sum, s) => sum + s[fuel], 0) / open.length,
     level(station) {
       if (!hasPrice(station, fuel)) return '';
@@ -49,12 +48,12 @@ export function comparePrices(stations, fuel) {
   };
 }
 
-// Weiter reicht eine Umkreissuche bei Tankerkönig nicht.
+// Maximum search radius supported by Tankerkönig.
 export const REACH = 25;
-// So viele gemerkte Orte fragt der Server regelmäßig ab.
+// Maximum number of saved places the server polls regularly.
 export const MAX_PLACES = 10;
 
-// Von wann Preise sind, an einem anderen Tag als heute mit Datum
+// Include the date for prices retrieved before today.
 export function asOf({ time, stale }, now = Date.now()) {
   const date = new Date(time);
   const today = date.toDateString() === new Date(now).toDateString();
@@ -68,8 +67,8 @@ export const cents = (euros) => `${(euros * 100).toLocaleString('de-DE', { maxim
 export const kilometers = (km) =>
   `${km.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
 
-// Der Anzeigename aus dem Katalog bestimmt die Bilddatei. Dadurch
-// bekommen z. B. „Q8 Easy“ und „Raiffeisen Westfalen“ kein fremdes Logo.
+// Select the image by catalog display name to avoid assigning another brand's logo to Q8 Easy or
+// Raiffeisen Westfalen.
 const LOGOS = new Map([
   ['4.0', '4-0'],
   ['7Sette', '7sette'],
@@ -210,8 +209,8 @@ const LOGOS = new Map([
   ['ZG Raiffeisen', 'zg-raiffeisen'],
 ]);
 
-// Gleichlautende Markennamen können je nach Land zu anderen Betreibern gehören.
-// „Unser Lagerhaus“ bezeichnet nur einen Teil der österreichischen Lagerhäuser.
+// The same name can identify different operators across countries. Only some Austrian Lagerhaus stores
+// belong to Unser Lagerhaus.
 function logoFile(name, text, station) {
   const country = countryOf(station);
   if (country === 'DE') {
@@ -220,10 +219,10 @@ function logoFile(name, text, station) {
     if (name === 'Elan') return 'elan';
     if (name === 'PM' || name === 'PM Pfennings' || name === 'PM Pfennigs') return 'pm-de';
     if (name === 'Roth' && /\b(?:adolf roth|roth[ -]energie)\b/.test(brandKey(station.name ?? ''))) return 'roth-energie';
-    // „SB“ im Stationsnamen beschreibt häufig nur die Selbstbedienung.
+    // “SB” in a station name often just means self-service.
     if (name === 'SB Tank' && names.get(brandKey(station.brand ?? '')) === name) return 'sb-tank';
     if (name === 'Sprint') return 'sprint';
-    // Das Motiv trägt den Ortsnamen. Andere Tankpoints haben eigene Betreiber.
+    // This logo includes the town name. Other Tankpoint stations have their own operators.
     if (name === 'Tankpoint' && String(station.postCode) === '26624' &&
         /^auricher str(?:\.?|aße|asse) 100$/i.test(streetOf(station))) return 'tankpoint-moordorf';
   }
@@ -240,7 +239,7 @@ function logoFile(name, text, station) {
   return LOGOS.get(name);
 }
 
-// Einige ältere Bilddateien haben keinen eigenen Rand für den runden Rahmen.
+// Some older images lack padding for the circular frame.
 const padding = new Map([
   ['aral', 'fit'],
   ['shell', 'fit'],
@@ -249,8 +248,8 @@ const padding = new Map([
   ['edeka', 'square'],
 ]);
 
-// Nur bei diesen Marken suchen wir auch im Freitext, falls im Katalog
-// kein Eintrag passt. Kurze Namen wie „team“ wären zu mehrdeutig.
+// Only try free-text matches for these brands after a catalog miss. Short names like “team” are too
+// ambiguous.
 const inText = [
   [/\baral\b/i, 'Aral'],
   [/\bshell\b/i, 'Shell'],
@@ -271,7 +270,7 @@ const inText = [
   [/\bedeka\b/i, 'EDEKA'],
 ];
 
-// Satzzeichen wie das Ausrufezeichen in OIL! oder das Plus in B+ gehören zur Marke.
+// Punctuation such as the exclamation mark in OIL! and the plus sign in B+ is part of the brand.
 const brandKey = (text) => text.normalize('NFC').trim().toLowerCase()
   .replace(/[‐‑‒–—−]/g, '-').replace(/[‘’]/g, "'").replace(/\s+/g, ' ');
 const names = new Map();
@@ -279,15 +278,15 @@ for (const row of BRAND_NAMES) {
   for (const variant of row) names.set(brandKey(variant), row[0]);
 }
 
-// Bei diesen Ketten hängt vor allem E-Control oft den Ort oder den Betreiber
-// an. Kurze, mehrdeutige Wörter wie ED, GO, T oder Oil nur genau zuordnen.
+// E-Control often appends a town or operator to these chain names. Require exact matches for short,
+// ambiguous names like ED, GO, T or Oil.
 const withLocation = new Set([
   '123tanken.at', 'Agip-Ip', 'Avanti', 'BayWa', 'bft', 'BP', 'CLASSIC', 'DISK', 'Enilive',
   'GENOL', 'Greenline', 'HOFER Diskont', 'Hoyer', 'iQ', 'Lagerhaus', 'OIL!', 'PITTL',
   'Q1', 'Q8', 'Q8 Easy', 'Raiffeisen', 'Raiffeisen Westfalen', 'SCORE', 'SOCAR', 'Som/Omv',
   'Star Oil', 'Supol', 'tankpool24', 'TotalErg', 'Turmöl', 'VR PLUS Energie', 'ZG Raiffeisen',
 ]);
-// „Q8 Easy“ vor „Q8“ und „Lagerhaus Genol“ vor „Lagerhaus“ prüfen.
+// Check “Q8 Easy” before “Q8” and “Lagerhaus Genol” before “Lagerhaus”.
 const prefixes = [...names].filter(([, name]) => withLocation.has(name))
   .sort(([a], [b]) => b.length - a.length);
 
@@ -301,14 +300,14 @@ function catalogName(text, country) {
     prefixes.find(([prefix]) => site.startsWith(prefix) && /[\s,;/(-]/.test(site[prefix.length]))?.[1];
 }
 
-// Ist nur eine Sammelbezeichnung angegeben, hilft der Stationsname weiter.
+// Use the station name when the brand field contains only a generic description.
 const NO_BRAND = /^(?:(?:freie )?tankstelle|frei|freie|sonstige|independent|indipendente|pompe bianche|pompa bianca|bandiera non selezionata|no[ _]brand|noname|none)?$/i;
 
 export function brandOf(station) {
   const brand = (station.brand ?? '').trim();
   const text = (NO_BRAND.test(brand) && station.name?.trim()) || brand;
-  // Vollständige Namen wie „Total Erg“ haben Vorrang vor den Logos für
-  // einzelne Wörter. Ohne hinterlegtes Bild wird keine Bild-URL erzeugt.
+  // Full names such as “Total Erg” take precedence over individual words. Only generate a logo URL when
+  // an image exists.
   const match = catalogName(text, countryOf(station)) ?? inText.find(([pattern]) => pattern.test(text))?.[1];
   const file = logoFile(match, text, station);
   if (file) return { name: match, logo: `/brands/${file}.png`, shape: padding.get(file) ?? '' };
@@ -322,13 +321,13 @@ export function initialsOf(name) {
   return initials.toUpperCase();
 }
 
-// Viele Adressen sind durchgehend groß geschrieben: "FÜRTHER STR." -> "Fürther Str."
+// Normalize all-caps addresses, e.g. "FÜRTHER STR." becomes "Fürther Str."
 const SMALL_WORDS = new Set(['am', 'an', 'auf', 'bei', 'dem', 'den', 'der', 'die', 'im', 'in', 'ob', 'und', 'vor', 'von', 'zu', 'zum', 'zur']);
 export function tidy(text) {
   const clean = (text ?? '').trim().replace(/\s+/g, ' ');
-  // Aus "ß" würde beim Vergleich "SS".
+  // Uppercasing “ß” would turn it into “SS” for comparison.
   const letters = (clean.match(/[^\P{L}ß]/gu) ?? []).join('');
-  // Kürzel wie "BFT" oder "OIL!" bleiben, wie sie sind.
+  // Preserve abbreviations like “BFT” and “OIL!”.
   if (letters !== letters.toUpperCase() || letters.length <= 3) return clean;
   return clean
     .toLowerCase()

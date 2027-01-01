@@ -1,5 +1,5 @@
-// Zweite Quelle nur für Standorte. Die landesweite Abfrage enthält weder den
-// Suchort noch gespeicherte Favoriten. Die Daten bleiben außerhalb von public/.
+// This secondary source supplies locations only. The nationwide request includes neither the search
+// point nor saved favorites. Store the data outside public/.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -46,7 +46,7 @@ export function createSites(dir, request = globalThis.fetch, now = Date.now) {
         const data = JSON.parse(await readFile(file, 'utf8'));
         if (data?.sites?.length && Array.isArray(data.sites) && Number.isFinite(data.time)) saved = data;
       } catch {
-        // Beim ersten Start ist der Speicher noch leer.
+        // The cache is empty on first launch.
       }
     }
     if (saved && now() - saved.time < WEEK) return saved.sites;
@@ -71,8 +71,7 @@ export function createSites(dir, request = globalThis.fetch, now = Date.now) {
   return () => {
     if (!running) {
       if (saved && now() - saved.time < WEEK) return Promise.resolve(saved.sites);
-      // Bei einem langsamen Download kann die Suche mit den bekannten
-      // Stationen weiterlaufen. Der Download füllt den Cache im Hintergrund.
+      // A slow download can populate the cache in the background while the search uses known stations.
       const loaded = load().finally(() => { running = null; });
       const fallback = wait(3000, null, { ref: false }).then(() => saved?.sites ?? []);
       running = Promise.race([loaded, fallback]);

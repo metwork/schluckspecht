@@ -17,13 +17,13 @@ const MINUTE = 60_000;
 const MAX_AGE = 5 * MINUTE;
 const MAX_FAVORITES = 50;
 const RADII = [2, 5, 10, 15, 25];
-const SAME_PLACE = 0.2; // Kilometer, der eigene Standort schwankt.
+const SAME_PLACE = 0.2; // Kilometers of tolerance for GPS drift.
 const MAP_CENTER = 'Kartenausschnitt';
 const TITLES = {
   list: 'Übersicht', map: 'Karte', favorites: 'Favoriten',
   search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte',
 };
-// Ab dieser Breite steht die Karte neben der Liste, siehe style.css.
+// The map sits next to the list above this breakpoint. See style.css.
 const wide = matchMedia('(min-width: 921px)');
 
 function load(key, fallback) {
@@ -37,7 +37,7 @@ function save(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Privater Modus: Die App läuft trotzdem, merkt sich aber nichts.
+    // The app can run without persistent storage in private browsing mode.
   }
 }
 
@@ -50,13 +50,13 @@ const settings = {
   ...previous,
   ...restoreLocation(previous),
 };
-// Die bevorzugte Benzinsorte bleibt beim Grenzübertritt je Land erhalten.
+// Keep a separate gasoline preference for each country when crossing the border.
 settings.atFuel ??= settings.fuel === 'diesel' ? 'diesel' : 'super95';
 let fuel = settings.fuel;
 let country = '';
 let chosenFuel = null;
 let favorites = load('favorites', []);
-// Orte aus älteren Versionen haben noch keinen Umkreis und behalten den, der bisher für alle galt.
+// Older saved places inherit the previous global search radius.
 let savedPlaces = load('places', []).map((place) => ({ radius: settings.radius, ...place }));
 save('places', savedPlaces);
 
@@ -66,21 +66,20 @@ const data = { list: null, favorites: null };
 const scroll = { list: 0, favorites: 0 };
 let error = null;
 let requestId = 0;
-// Zählt die Ortswechsel mit. So gilt ein Standort nicht mehr, wenn inzwischen ein Ort gewählt ist.
+// Count location changes so a late GPS response cannot override a newer selection.
 let placeId = 0;
 let waiting = settings.followLocation;
-// Ohne ausdrückliche Auswahl zeigt die Karte die günstigste Tankstelle.
+// The map highlights the cheapest station until the user picks one.
 let selected = null;
 
 const source = () => (view === 'favorites' ? 'favorites' : 'list');
 const isFavorite = (s) => favorites.some((f) => f.id === s.id);
 const isDialogOpen = () => Boolean(document.querySelector('dialog[open]'));
-// Solange der Standort fehlt, steht noch kein Ort fest.
+// Wait for location resolution before matching a saved place.
 const savedPlace = () => (waiting ? undefined : savedPlaces.find((place) => distanceKm(place, settings.place) < SAME_PLACE));
-// Jeder gemerkte Ort hat seinen eigenen Umkreis, überall sonst gilt der aus den Einstellungen.
+// Each saved place has its own radius. Use the default radius elsewhere.
 const currentRadius = () => savedPlace()?.radius ?? settings.radius;
-// Jede Tankstelle weiß, von wann ihr Preis ist. In den Details kann eine stehen, die
-// gar nicht mehr zur Liste gehört.
+// Keep the price timestamp on each station. An open station may no longer be in the list.
 function stations() {
   const { time, stale, stations: found = [] } = data[source()] ?? {};
   const showCountry = found.some((s) => s.country === 'AT');
@@ -88,7 +87,7 @@ function stations() {
     .map((s) => ({ time, stale, ...s, showCountry, distance: distanceKm(settings.place, s) }));
 }
 
-// ---------- Darstellung ----------
+// ---------- Rendering ----------
 function renderFilters() {
   const result = data[source()];
   const regions = new Set(result?.stations.map(countryOf));
@@ -136,7 +135,7 @@ function renderHead(result) {
   $('title').replaceChildren(
     view === 'favorites'
       ? 'Favoriten'
-      : el('a', { href: '/suche', 'data-route': '', 'aria-haspopup': 'dialog' }, el('span', {}, name), icon('down')),
+      : el('a', { href: '/search', 'data-route': '', 'aria-haspopup': 'dialog' }, el('span', {}, name), icon('down')),
   );
   $('save-place').hidden = waiting || view === 'favorites';
   $('save-place').classList.toggle('saved', Boolean(saved));
@@ -146,11 +145,11 @@ function renderHead(result) {
   $('demo').hidden = !result?.demo;
   $('radius').querySelector('span').textContent = `${currentRadius()} km`;
   $('radius').querySelector('select').value = currentRadius();
-  // Bei den Favoriten hat jeder Ort seinen eigenen, der steht auf der Kachel.
+  // Each saved place displays its own radius on its tile in Favorites.
   $('radius').hidden = view === 'favorites';
 }
 
-// Gemerkte Orte stehen in der Ortsauswahl und mit dem günstigsten Preis bei den Favoriten.
+// Show saved places in the location picker and their cheapest prices in Favorites.
 function renderPlaces() {
   const choose = (place) => () => setPlace(place);
   $('saved-places').replaceChildren(...savedPlaces.map((place) => placeItem('star', place.name, null, choose(place))));
@@ -229,11 +228,11 @@ function render() {
   $('stations').replaceChildren(...others.map((s) => el('li', {}, stationRow(s, compared))));
   $('tip').hidden = view !== 'favorites' || !favorites.length || savedPlaces.length > 0;
 
-  // Ohne Standort hat die Karte noch keine Mitte.
+  // The map needs a location before it can be centered.
   if (!waiting || view === 'favorites') {
     const outside = selected && !all.some((s) => s.id === selected.id);
     map.show({
-      // Was vorn steht, behält bei Platzmangel sein Preisschild.
+      // Give earlier entries priority when price labels overlap.
       stations: outside ? [selected] : sortStations(all, fuel, 'price'),
       place: settings.place,
       radius: currentRadius(),
@@ -267,9 +266,9 @@ function stationDetails(s, onClose) {
   });
 }
 
-// Die Tankstelle auf der Karte und das Fenster auf dem Handy
+// Selected station on the map and in the mobile dialog.
 function renderSelection(all, compared, reveal) {
-  // Aus den Favoriten entfernte Tankstellen fehlen in der Liste, bleiben aber offen.
+  // Keep details open when a station is removed from Favorites and disappears from the list.
   const s = selected ? all.find((x) => x.id === selected.id) ?? selected : compared.best;
   const hidden = !s || (wide.matches ? !selected : view !== 'map');
   $('map-card').hidden = hidden;
@@ -287,8 +286,8 @@ function renderSelection(all, compared, reveal) {
   } else dialog.close();
 }
 
-// ---------- Browsernavigation ----------
-// Bei breiten Fenstern ist die Karte schon Teil der Übersicht.
+// ---------- Browser navigation ----------
+// Wide screens already show the map alongside the list.
 function visibleView() {
   return wide.matches && route.view === 'map' ? 'list' : route.view;
 }
@@ -300,7 +299,7 @@ function navigate(href, replace = false) {
     return;
   }
   const next = readRoute(url, route.view);
-  // Ein anderes Preisschild wechselt nur die Auswahl auf der Karte.
+  // Selecting another price marker replaces the current map selection.
   const swap = next.panel && next.panel === route.panel;
   const from = swap ? history.state?.from : location.pathname + location.search;
   const state = next.panel ? { view: next.view, from } : null;
@@ -310,7 +309,7 @@ function navigate(href, replace = false) {
 }
 
 function closePanel() {
-  // Direkt geöffnete Links haben keinen Vorgänger innerhalb der App.
+  // Direct links have no previous entry within the app.
   if (history.state?.from) history.back();
   else navigate(views[route.view], true);
 }
@@ -336,7 +335,7 @@ function showRoute() {
   if (route.panel === 'info') $('info-dialog').showModal();
 }
 
-// Bei einer neuen Suche gehört eine noch offene Detailadresse zur alten Auswahl.
+// Clear the old station URL when starting a new search.
 function clearSelection() {
   selected = null;
   if (!route.panel && route.view === view) return;
@@ -347,8 +346,7 @@ function clearSelection() {
   else history.replaceState(null, '', path);
 }
 
-// Ein geteilter Link kann auf eine Tankstelle außerhalb des eigenen Suchkreises
-// zeigen. Dafür reicht eine kleine Suche am Standort der Tankstelle.
+// For stations outside the search radius, look up the area around their public coordinates.
 async function findLinkedStation(request) {
   let station;
   if (request.point) {
@@ -368,7 +366,7 @@ async function findLinkedStation(request) {
         request.external = true;
       }
     } catch (failure) {
-      // Bei einem vorübergehenden Ausfall bleibt der Link für einen neuen Versuch erhalten.
+      // Keep the link available for a retry after a temporary failure.
       if (route === request) toast(failure.message);
       return;
     } finally {
@@ -392,7 +390,7 @@ function resolveSelection(all) {
 function openPlaceDialog() {
   $('search-message').textContent = '';
   $('place-dialog').showModal();
-  // Auf dem Handy würde die Tastatur sonst gleich die gemerkten Orte verdecken.
+  // On mobile, focusing the input immediately would hide saved places behind the keyboard.
   $(wide.matches ? 'query' : 'place-title').focus();
 }
 
@@ -403,7 +401,7 @@ function openSaveDialog() {
     return;
   }
   const place = saved ?? { ...settings.place, radius: settings.radius };
-  // Die nächste Tankstelle verrät, wie es dort heißt.
+  // Use the nearest station to suggest a name for this place.
   const [nearest] = sortStations(stations(), fuel, 'distance');
   $('save-title').textContent = saved ? 'Gemerkter Ort' : 'Ort merken';
   $('save-name').value = [HERE, LAST_SEEN, MAP_CENTER].includes(place.name) ? tidy(nearest?.place) : place.name;
@@ -446,7 +444,7 @@ const map = createMap($('map'), {
   },
 });
 
-// ---------- Daten ----------
+// ---------- Data ----------
 async function api(path, params, method = 'GET') {
   let response;
   try {
@@ -460,7 +458,7 @@ async function api(path, params, method = 'GET') {
   return body;
 }
 
-// Der Server fragt die Preise gemerkter Orte ab, solange sie ihm ein Gerät meldet.
+// The server polls prices near saved places while a device continues reporting them.
 const reportPlaces = () => Promise.all(savedPlaces.map(({ lat, lng }) => api('watch', { lat, lng }, 'POST')));
 
 const around = ({ lat, lng }, radius) => ({ lat, lng, radius });
@@ -476,8 +474,7 @@ async function fetchGermanFavorites(saved) {
   };
 }
 
-// In der Auswahl am Suchort kann genau die Sorte fehlen, für die die
-// Station selbst eine Meldung liefert. Immer über die ID zuordnen.
+// A local search may omit a grade that the station reports. Always match by station ID.
 async function atStation(s) {
   const result = await api('stations', { ...around(s, 1), country: 'AT', quick: 1 });
   return result.stations.find((station) => station.id === s.id);
@@ -511,8 +508,8 @@ function unavailable(f) {
   return { ...f, isOpen: null, unavailable: true, e5: null, e10: null, super95: null, diesel: null };
 }
 
-// Die gemerkten Tankstellen und zu jedem gemerkten Ort die günstigsten. Klappt ein
-// Ort nicht, fehlt auf seiner Kachel der Preis, der Rest steht trotzdem da.
+// Load saved stations and the cheapest stations for each saved place. If one place fails, leave its
+// price blank and keep the remaining results.
 async function fetchFavorites() {
   let failure;
   const places = savedPlaces.map(async (place) => [place, await api('cheapest', { ...around(place, place.radius), quick: 1 }).catch((e) => { failure = e; })]);
@@ -532,7 +529,7 @@ async function fetchFavorites() {
   const cheapest = new Map((await Promise.all(places)).filter(([, result]) => result));
   const results = [...own, ...cheapest.values()];
   if (!results.length && failure) throw failure;
-  // Auch in den Favoriten nie Beispielpreise und echte Preise vergleichen.
+  // Never compare sample and real prices in Favorites.
   const mixedDemo = results.some((r) => r.demo) && results.some((r) => !r.demo && r.stations.some((s) => s.country === 'AT'));
   if (mixedDemo) {
     for (const result of results) if (result.demo) result.stations = [];
@@ -588,12 +585,12 @@ async function refresh() {
     if (view === 'map' && !result.stations.length) toast(`Im Umkreis von ${currentRadius()} km gibt es keine Tankstelle.`);
   } catch (failure) {
     if (id !== requestId) return;
-    // Mit alten Preisen bleibt die Liste stehen, sonst steht der Fehler an ihrer Stelle.
+    // Keep previous prices visible when available. Otherwise, show the error in place of the list.
     if (!data[target] && target === source()) error = failure.message;
     if (data[target] || view === 'map') toast(failure.message);
   }
   $('refresh').disabled = false;
-  // Auch eine Station außerhalb des Suchkreises braucht beim Aktualisieren neue Preise.
+  // Refresh prices for linked stations outside the search radius too.
   if (target === source() && route.external && !route.loading) {
     const current = stations().find((s) => s.id === route.id);
     if (current) {
@@ -631,7 +628,7 @@ function toggleFavorite(s) {
     data.favorites = null;
   }
   render();
-  // Der Knopf wurde neu gezeichnet und soll den Fokus behalten.
+  // Restore focus after rebuilding the button.
   const container = $('station-dialog').open ? $('station-dialog') : $('map-card');
   container.querySelector('.star')?.focus();
 }
@@ -666,11 +663,11 @@ async function forgetPlace(place) {
   storePlaces(savedPlaces.filter((p) => p !== place));
   if (currentRadius() === before) render();
   else searchAgain();
-  // Der Server kennt Orte nur ungefähr, ein Nachbar kann derselbe gewesen sein.
+  // The server rounds locations, so a nearby place may have shared this entry.
   reportPlaces().catch(() => {});
 }
 
-// Nach einem Wechsel von Ort oder Umkreis
+// Run a fresh search when the location or radius changes.
 function searchAgain() {
   save('settings', settings);
   $('search-here').hidden = true;
@@ -691,7 +688,7 @@ function changePlace(place, followLocation = false) {
   searchAgain();
 }
 
-// Einen gewählten Ort zeigt die Liste, auch von den Favoriten aus.
+// Show a selected place in the list even when the user chose it from Favorites.
 function setPlace(place, followLocation = false) {
   if (view === 'favorites') {
     scroll.favorites = scrollY;
@@ -724,7 +721,7 @@ function stopLocating() {
   setLocating(false);
 }
 
-// Ohne Standort gilt der Ort vom letzten Mal.
+// Fall back to the last location when geolocation fails.
 function stayPut() {
   stopLocating();
   if (settings.place.name === HERE) settings.place = { ...settings.place, name: LAST_SEEN };
@@ -732,8 +729,8 @@ function stayPut() {
   refresh();
 }
 
-// Sucht dort, wo das Gerät gerade ist. `asked` heißt, jemand hat darauf getippt: Dann
-// zeigt es die Liste, sonst bleibt die Ansicht, wie sie ist.
+// Find the device's current position. Set `asked` for an explicit request to switch to the list.
+// Automatic updates preserve the current view.
 async function follow(asked) {
   const id = ++placeId;
   setLocating(true);
@@ -754,7 +751,7 @@ async function follow(asked) {
   }
 }
 
-// Am eigenen Standort gehört zum Aktualisieren auch, wo der inzwischen ist.
+// In GPS mode, refresh the device location along with prices.
 const refreshHere = () => (settings.followLocation ? follow() : refresh());
 
 async function searchPlace(event) {
@@ -779,7 +776,7 @@ async function searchPlace(event) {
   );
 }
 
-// ---------- Bedienung ----------
+// ---------- Event handlers ----------
 for (const [name, change] of [
   ['fuel', (value) => {
     chosenFuel = value;
@@ -802,7 +799,7 @@ history.scrollRestoration = 'manual';
 window.addEventListener('popstate', showRoute);
 document.addEventListener('click', (event) => {
   const link = event.target.closest('a[data-route]');
-  // Neue Tabs, Kontextmenü und das Kopieren der Adresse bleiben beim Browser.
+  // Leave new tabs, the context menu and copying links to the browser.
   if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   navigate(link.href);
@@ -815,7 +812,7 @@ $('save-place').addEventListener('click', openSaveDialog);
 
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.querySelector('.close')?.addEventListener('click', () => dialog.close());
-  // Ein Tipp neben das Fenster schließt es.
+  // Close the dialog when the user taps outside it.
   dialog.addEventListener('click', (event) => {
     const { left, right, top, bottom } = dialog.getBoundingClientRect();
     const inside = event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom;
@@ -830,7 +827,7 @@ for (const [id, panel] of [['station-dialog', 'station'], ['place-dialog', 'sear
 pullToClose($('station-dialog'));
 pullToRefresh(refreshHere);
 
-// Auch auf einer lange geöffneten Seite keine veralteten Tanktipps stehen lassen.
+// Expire old recommendations even when the page stays open.
 function removeExpiredAdvice() {
   for (const tip of document.querySelectorAll('.advice')) {
     if (Date.now() >= Number(tip.dataset.until)) tip.remove();

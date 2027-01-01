@@ -9,27 +9,27 @@ import { createRecorder } from '../recorder.js';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const HOME = { lat: 49.4521, lng: 11.0767 };
-// Rund 111 km je Breitengrad
+// Approximately 111 km per degree of latitude
 const north = (km) => ({ lat: HOME.lat + km / 111, lng: HOME.lng });
-// So genau kennt der Server einen Ort.
+// The server stores positions at this precision.
 const lat = (km) => Number(north(km).lat.toFixed(2));
 
 function start(t, file = ':memory:') {
   const clock = { time: 1000 * DAY };
   const recorder = createRecorder(file, () => clock.time);
   t.after(() => recorder.close());
-  // Die Breitengrade aller Orte, die gerade fällig sind
+  // Latitudes of all places currently due for a refresh.
   const allDue = () => {
     const found = [];
     for (let place = recorder.due(); place; place = recorder.due()) found.push(place.lat);
     return found;
   };
-  // Schreibt nach so vielen Minuten Preise mit, e10 und diesel fehlen meist.
+  // Record prices after the given number of minutes. Most entries omit E10 and diesel.
   const after = (minutes, e5, e10 = null, diesel = null) => {
     clock.time += minutes * MINUTE;
     recorder.record([{ id: 'a', e5, e10, diesel }]);
   };
-  // Der Verlauf in Minuten seit Beginn
+  // History in minutes since the start of the test.
   const read = (fuel = 'e5', from = 0) =>
     recorder.read('a', fuel, from).map(([since, until, price]) => [...[since, until].map((time) => (time - 1000 * DAY) / MINUTE), price]);
   return { ...recorder, clock, allDue, after, read };
@@ -131,7 +131,7 @@ test('ein gemerkter Ort ist alle 15 Minuten fällig', (t) => {
   assert.deepEqual(allDue(), [lat(50)]);
   clock.time += MINUTE;
   assert.deepEqual(allDue(), [lat(0)]);
-  // Wer am längsten wartet, kommt zuerst dran.
+  // Poll the place that has waited the longest first.
   clock.time += 15 * MINUTE;
   assert.deepEqual(allDue(), [lat(50), lat(0)]);
   clock.time += 15 * MINUTE;

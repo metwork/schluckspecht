@@ -1,10 +1,10 @@
-// Server und Service Worker liefern für diese Adressen die Startseite der App.
-export const APP_PAGE = /^\/(?:karte|favoriten|suche|hinweise|tankstelle\/[\w-]{1,40})?$/;
-export const views = { list: '/', map: '/karte', favorites: '/favoriten' };
+// The server and service worker serve the app shell at these paths.
+export const APP_PAGE = /^\/(?:map|favorites|search|info|station\/[\w-]{1,40})?$/;
+export const views = { list: '/', map: '/map', favorites: '/favorites' };
 
 export function stationLink(station, preview = false) {
-  // Nur öffentliche Stationsdaten. Suchort und Benutzerposition bleiben privat.
-  const path = preview ? '/karte' : '/tankstelle/' + encodeURIComponent(station.id);
+  // Include only public station data. Keep the search point and device location private.
+  const path = preview ? '/map' : '/station/' + encodeURIComponent(station.id);
   const query = new URLSearchParams();
   if (preview) query.set('station', station.id);
   if (Number.isFinite(station.lat) && Number.isFinite(station.lng)) {
@@ -21,14 +21,14 @@ function position(query) {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
-// Bei einem Fenster merkt sich nur der aktuelle Tab, von wo es geöffnet wurde.
+// Only the current tab remembers the view from which a panel was opened.
 export function readRoute({ pathname, searchParams }, parent) {
   const view = Object.hasOwn(views, parent) ? parent : 'list';
-  if (pathname === '/suche') return { view, panel: 'search' };
-  if (pathname === '/hinweise') return { view, panel: 'info' };
-  if (pathname === '/favoriten') return { view: 'favorites' };
-  const map = pathname === '/karte';
-  const id = map ? searchParams.get('station') : pathname.match(/^\/tankstelle\/([\w-]{1,40})$/)?.[1];
+  if (pathname === '/search') return { view, panel: 'search' };
+  if (pathname === '/info') return { view, panel: 'info' };
+  if (pathname === '/favorites') return { view: 'favorites' };
+  const map = pathname === '/map';
+  const id = map ? searchParams.get('station') : pathname.match(/^\/station\/([\w-]{1,40})$/)?.[1];
   if (id && /^[\w-]{1,40}$/.test(id)) {
     return { view: map ? 'map' : view, panel: map ? 'pin' : 'station', id, point: position(searchParams) };
   }

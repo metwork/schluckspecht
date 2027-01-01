@@ -1,6 +1,5 @@
-// Priorisierte Bezeichnungen aus dem Markenkatalog (Quellen siehe README).
-// Die Anfrage ist entweder eine Domain oder ein Suchbegriff für Logo.dev.
-// Gleiche Namen aus verschiedenen Ländern behalten eigene Dateinamen.
+// Priority names from the brand catalog. See the README for sources. Query Logo.dev with a domain or a
+// search term. Use separate filenames for identical names in different countries.
 export const targets = [
   ['tankpool24', 'tankpool24', 'DE/AT', 'tankpool24.eu'],
   ['sb-tank', 'SB Tank', 'DE', 'SB Tank'],

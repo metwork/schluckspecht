@@ -1,4 +1,4 @@
-// Der Tanktipp vergleicht dieselbe Sorte an derselben Station mit ihrem eigenen Verlauf.
+// Compare the selected fuel grade with its own price history at the same station.
 import { el, icon } from './dom.js';
 import { cents, countryOf, FUELS, priceText, supports } from './stations.js';
 import { trendLine } from './trend.js';
@@ -11,7 +11,7 @@ export function eligible(s, fuel, now) {
     && s[fuel] > 0 && Math.abs(now - s.time) < MAX_AGE;
 }
 
-// Jede Minute zählt gleich viel. Lücken tragen weder zum Preis noch zur Dauer bei.
+// Weight each minute equally. Gaps contribute neither cost nor duration.
 function mean(sections, from) {
   let duration = 0;
   let sum = 0;
@@ -25,7 +25,7 @@ function mean(sections, from) {
 
 export function assess({ sections, to }, price) {
   const last = sections.at(-1);
-  // Auch eine gerade erst eingetroffene Meldung ohne Dauer ist der aktuelle Preis.
+  // A new reading is the current price even if its interval has zero duration.
   if (!last) return { action: 'pending' };
   if (last.low !== price || to - last.to >= MAX_AGE) return null;
   const recent = mean(sections, last.to - 2 * HOUR);
@@ -35,7 +35,7 @@ export function assess({ sections, to }, price) {
   const hours = day.duration >= 18 * HOUR ? 24 : 2;
   const average = hours === 24 ? day.price : recent.price;
   const previous = sections.findLast((s) => s.from <= last.to - HOUR);
-  // Auf einen Zehntelcent runden, wie bei der Preisanzeige.
+  // Round to a tenth of a cent, matching the price display.
   const difference = Math.round((price - average) * 1000) / 1000;
   const change = Math.round((price - previous.low) * 1000) / 1000;
   let action = 'neutral';
@@ -76,7 +76,7 @@ export function advice(s, fuel, load, withTrend = false) {
     node.dataset.action = result.action;
     node.append(...explain(result, fuel, withTrend && history));
   }).catch(() => {
-    // Der Tipp ist optional. Bei einem Ausfall bleiben die aktuellen Preise sichtbar.
+    // Advice is optional. Keep current prices visible if the history request fails.
   });
   return node;
 }

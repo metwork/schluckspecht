@@ -1,13 +1,12 @@
-// Der Preisverlauf einer Tankstelle als Diagramm. Es gibt auf der Seite nur eins,
-// das zur jeweils angezeigten Tankstelle wandert.
+// Reuse one price history chart for whichever station is currently open.
 import { el, priceNode, svg } from './dom.js';
 import { extremeText, periodText, priceTicks, RANGES, startText, timeTicks } from './history.js';
 import { FUELS, priceText } from './stations.js';
 
-// Höhe der Zeichenfläche in Pixeln, wie .plot in style.css. Die Breite passt sich an.
+// Plot height in pixels, matching .plot in style.css. The width is flexible.
 const HEIGHT = 132;
 
-// Die Linie springt beim neuen Preis und setzt nach einer Lücke neu an.
+// Step to each new price and start a new line after a gap.
 export const stepLine = (sections, x, y) =>
   sections.map((s, i) => `${s.from === sections[i - 1]?.to ? 'V' : `M${x(s.from)} `}${y(s.low)}H${x(s.to) + 0.01}`).join('');
 
@@ -22,7 +21,7 @@ function plot({ sections, start, from, to }, range, onPoint) {
     ...prices.map((price) => `M0 ${y(price)}H100`),
     ...times.filter(({ line }) => line).map(({ line }) => `M${x(line)} 0V${HEIGHT}`),
   ];
-  // Die runden Enden der Balken treffen den Preis, statt über ihn hinauszuragen.
+  // Align the rounded bar ends with the actual price.
   const width = range.span === 7 ? 3.5 : 6;
   const bars = () =>
     sections.map((s) => {
@@ -48,7 +47,7 @@ function plot({ sections, start, from, to }, range, onPoint) {
     ),
     ...times.map(({ time, text }) => el('span', { style: `left:${x(time)}%` }, text)),
     !range.span && el('b', { style: `left:${x(sections[latest].to)}%;top:${y(sections[latest].low)}px` }),
-    // Solange noch viel frei ist, steht dort, seit wann mitgeschrieben wird.
+    // Show when recording began while the chart still has enough empty space.
     free > 45 && el('p', { style: `left:${free / 2}%;max-width:${free}%` }, startText(start)),
   );
 
@@ -68,7 +67,7 @@ function plot({ sections, start, from, to }, range, onPoint) {
     point(sections.reduce((best, s, i) => (distance(s) < distance(sections[best]) ? i : best), 0));
   }
   function move(event) {
-    // Die Maus kann den Preis schon wieder weggenommen haben.
+    // The pointer may already have left the price.
     const now = at ?? latest;
     const next = { ArrowLeft: now - 1, ArrowDown: now - 1, ArrowRight: now + 1, ArrowUp: now + 1, Home: 0, End: latest }[event.key];
     if (next === undefined) return;
@@ -77,7 +76,7 @@ function plot({ sections, start, from, to }, range, onPoint) {
   }
   node.addEventListener('pointerdown', follow);
   node.addEventListener('pointermove', follow);
-  // Nach dem Loslassen des Fingers bleibt der Preis zum Ablesen stehen.
+  // Keep the price visible after the user lifts their finger.
   node.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') point(); });
   node.addEventListener('focus', () => point(at ?? latest));
   node.addEventListener('blur', () => point());
@@ -88,7 +87,7 @@ function plot({ sections, start, from, to }, range, onPoint) {
 
 const empty = (text) => [el('p', { class: 'empty' }, text)];
 
-// Die Überschrift wird beim Zeigen zum Preis, darunter stehen Diagramm, Tief und Hoch.
+// Replace the heading with the price under the pointer. The chart, low and high sit below it.
 function content(history, fuel, range) {
   const { sections, low, high } = history;
   if (!sections.length) return empty('Für diesen Zeitraum sind keine Preise aufgezeichnet.');
@@ -153,17 +152,17 @@ export function createChart({ load, range, onRange }) {
       next = empty(failure.message);
       failed = true;
     }
-    // Inzwischen kann etwas anderes gefragt sein.
+    // A newer request may have superseded this one.
     if (key !== wanted) return;
-    // Beim nächsten Anlass wird es noch einmal versucht.
+    // Retry on the next update.
     if (failed) wanted = '';
     body.replaceChildren(...next);
     node.removeAttribute('aria-busy');
   }
 
   return {
-    // `time` ist der Stand der Preise: Mit neuen Preisen lädt auch der Verlauf neu.
-    // Bis dahin bleibt der alte stehen, aber nie der einer anderen Tankstelle.
+    // Reload history when the price timestamp `time` changes. Keep the previous chart visible only if it
+    // belongs to the same station.
     show(id, fuel, time) {
       if (id !== shown.id || fuel !== shown.fuel) body.replaceChildren();
       shown = { id, fuel, time };

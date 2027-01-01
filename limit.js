@@ -1,4 +1,4 @@
-// Lässt höchstens `max` Aufrufe je Zeitspanne zu.
+// Allow at most `max` calls per time window.
 export function createLimit({ max, span, now = Date.now }) {
   let times = [];
   return function allowed() {

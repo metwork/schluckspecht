@@ -1,7 +1,7 @@
 export const HERE = 'Mein Standort';
 export const LAST_SEEN = 'Letzter Standort';
 
-// Ältere Einstellungen unterscheiden GPS und feste Orte nur an ihrem Namen.
+// Older settings only distinguished GPS from fixed places by name.
 export function restoreLocation({ place, followLocation }) {
   if (!place?.name || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) {
     return { place: { name: 'Nürnberg', lat: 49.4521, lng: 11.0767 }, followLocation: true };
@@ -9,7 +9,7 @@ export function restoreLocation({ place, followLocation }) {
   return { place, followLocation: followLocation ?? [HERE, LAST_SEEN].includes(place.name) };
 }
 
-// Wo das Gerät gerade ist. Fehler tragen einen Text, der sagt, was zu tun ist.
+// Request the device location and provide actionable error messages.
 const LOCKED = 'Der Standort ist gesperrt. Erlaub ihn in den Einstellungen oder such nach einem Ort.';
 const UNKNOWN = 'Der Standort ließ sich nicht bestimmen. Such stattdessen nach einem Ort.';
 

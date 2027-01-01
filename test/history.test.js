@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-// Tage beginnen um Mitternacht hier, egal wo der Test läuft. Die Zeitzone muss
-// stehen, bevor das Modul geladen ist.
+// Use local midnight in Berlin regardless of where the tests run. Set the time zone before importing the
+// module.
 process.env.TZ = 'Europe/Berlin';
 const { createHistoryLoader, extremes, extremeText, periodText, priceTicks, RANGES, sections, startText, timeFrame, timeTicks } = await import('../public/history.js');
 
@@ -16,7 +16,7 @@ test('der Tag reicht bis jetzt, alles andere zeigt ganze Tage', () => {
   assert.deepEqual(timeFrame(day, NOW), { from: at('2026-12-27T14:30'), to: NOW });
   assert.deepEqual(timeFrame(week, NOW), { from: at('2026-12-22T00:00'), to: at('2026-12-29T00:00') });
   assert.deepEqual(timeFrame(month, NOW), { from: at('2026-11-29T00:00'), to: at('2026-12-29T00:00') });
-  // Über zwei Zeitumstellungen hinweg
+  // Span both daylight saving transitions.
   assert.deepEqual(timeFrame(year, NOW), { from: at('2025-12-30T00:00'), to: at('2026-12-29T00:00') });
 });
 
@@ -33,7 +33,7 @@ test('Tag und Woche zeigen jeden Preis, auf den Ausschnitt beschnitten', () => {
 test('Monat und Jahr zeigen die Spanne je Tag und Woche', () => {
   const history = [
     [at('2026-12-26T08:00'), at('2026-12-27T00:00'), 1.8],
-    // Ein Preis über Mitternacht gilt an beiden Tagen.
+    // A price spanning midnight applies to both days.
     [at('2026-12-27T00:00'), at('2026-12-28T06:00'), 1.7],
     [at('2026-12-28T06:00'), at('2026-12-28T06:00'), 1.9],
   ];

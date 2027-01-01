@@ -21,11 +21,11 @@ function openRecorder() {
   }
 }
 
-// Österreich liefert auch ohne deutschen API-Schlüssel echte Preise.
+// Austria supplies live prices even without a German API key.
 createApp({ apiKey, recorder: openRecorder(), sites: createSites(dataDir) }).listen(port, host, () => {
   console.log(`Schluckspecht läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt. In Deutschland laufen Beispieldaten, in Österreich echte Preise.');
 });
 
-// Als erster Prozess im Container beendet sich Node sonst nicht von selbst.
+// Node needs an explicit shutdown handler when running as PID 1 in the container.
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => process.exit(0));

@@ -1,7 +1,7 @@
-// Grobe Umrisse für die Auswahl der Dienste, nicht für die Entfernung einer Tankstelle.
-// Natural Earth 1:10m Admin 0 Countries v5.1.1 (Public Domain), vereinfacht auf ca. 1 km.
+// Use approximate outlines to choose providers. Calculate station distances separately. Natural Earth
+// 1:10m Admin 0 Countries v5.1.1 (public domain), simplified to about 1 km.
 // https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/
-// [Länge, Breite]. Die gemeinsame Grenze steht nur einmal in den Daten.
+// Coordinates are [longitude, latitude]. Store the shared border only once.
 const border = [
   [13.816, 48.766], [13.784, 48.715], [13.817, 48.696], [13.802, 48.612], [13.774, 48.569], [13.734, 48.560],
   [13.717, 48.522], [13.624, 48.565], [13.521, 48.585], [13.455, 48.573], [13.440, 48.561], [13.459, 48.516],
@@ -58,7 +58,7 @@ const austria = [
   [14.006, 48.640], [14.035, 48.661], [13.982, 48.706], [13.816, 48.766],
 ];
 
-// Nur der an Österreich angrenzende Teil Deutschlands wird benötigt.
+// Only the part of Germany bordering Austria is needed.
 const southGermany = [
   ...border,
   [9.547, 47.535], [9.273, 47.650], [9.197, 47.656], [9.183, 47.670], [9.017, 47.679], [8.906, 47.652],
@@ -71,8 +71,8 @@ const southGermany = [
   [13.816, 48.766],
 ];
 
-// Vom Suchpunkt aus in km. Schneidet der Kreis ein Grenzstück oder liegt sein
-// Mittelpunkt im Land? Etwas Spielraum fängt die vereinfachten Grenzen auf.
+// Work in kilometers from the search point. Check whether the circle intersects a border segment or its
+// center falls inside the country. Allow for the simplified outlines.
 function intersects(points, { lat, lng }, radius) {
   const scale = 111.2 * Math.cos(lat * Math.PI / 180);
   let inside = false;

@@ -20,11 +20,10 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const STATION_ID = /^[\w-]{1,40}$/;
 const austrian = (id) => id.startsWith('at-');
-const IDS_PER_REQUEST = 10; // Grenze von prices.php
+const IDS_PER_REQUEST = 10; // Limit imposed by prices.php
 const MAX_IDS = 50;
-// Die App ist ohne Anmeldung erreichbar. Mehr Abfragen gehen in fünf Minuten nicht
-// hinaus, damit niemand den API-Schlüssel aufbrauchen kann. Öffnungszeiten zählen
-// für sich, damit sie den Preisen nichts wegnehmen.
+// Anyone can use the app without signing in. Cap outgoing requests per five minutes to protect the API
+// quota. Opening hours have a separate allowance so price requests can still go through.
 const MAX_REQUESTS = { prices: 30, hours: 15, places: 30 };
 
 const TYPES = {
@@ -41,13 +40,12 @@ const HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
-  // OpenStreetMap verlangt einen Referer für Kartenkacheln.
+  // OpenStreetMap requires a Referer header for tile requests.
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'X-Robots-Tag': 'noindex',
 };
 
-// Das Gerät hält eine Kopie der App, siehe public/sw.js. Welche Dateien in welcher
-// Version dazugehören, bekommt das Skript von hier vorangestellt.
+// The device caches a copy of the app. Prepend the current version and file list to public/sw.js.
 const COPY_SCRIPT = '/sw.js';
 const copied = readdirSync(PUBLIC_DIR, { recursive: true })
   .map((file) => `/${file.replaceAll(path.sep, '/')}`.replace('/index.html', '/'))
@@ -70,7 +68,7 @@ function numberParam(params, name, min, max) {
   return value;
 }
 
-// Fehlende Preise kommen je nach Endpunkt als null oder false.
+// Depending on the endpoint, missing prices arrive as null or false.
 const price = (value) => (typeof value === 'number' && value > 0 ? value : null);
 const prices = (source) => ({ e5: price(source.e5), e10: price(source.e10), diesel: price(source.diesel) });
 
@@ -94,7 +92,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
         signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {
-      // Nie die URL protokollieren, sie enthält den API-Schlüssel.
+      // Never log the URL. It contains the API key.
       console.error(`${service} nicht erreichbar: ${error.cause?.code ?? error.name}`);
       throw new HttpError(502, `${service} ist gerade nicht erreichbar.`);
     }
@@ -119,7 +117,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return data;
   }
 
-  // Der Verlauf ist eine Zugabe. Lässt er sich nicht speichern, gibt es trotzdem Preise.
+  // Keep serving prices even if recording their history fails.
   function remember(write) {
     if (!recorder) return;
     try {
@@ -155,8 +153,8 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     record: (stations) => remember((r) => r.record(stations)),
   });
 
-  // Ein Ausfall auf einer Seite der Grenze lässt die andere Seite benutzbar.
-  // Auch eine gemerkte österreichische Tankstelle wird über ihren Suchort gefunden.
+  // If one provider fails, keep results from the other side of the border. Austrian favorites also use
+  // their original search point.
   async function nearby(place, radius, onlyAustria, options) {
     const { lat, lng } = place;
     const { de, at } = countries(place, radius);
@@ -166,7 +164,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     if (at) requests.set('AT', findAustria(place, radius, options));
     if (!requests.size) {
       if (onlyAustria) throw new HttpError(400, 'Der Suchort liegt außerhalb von Österreich und der Grenzregion.');
-      // Keine erfundenen deutschen Preise mit echten österreichischen mischen.
+      // Never mix sample German prices with real Austrian prices.
       const time = now();
       const stations = demoStations(lat, lng, radius, time).map((s) => ({ ...s, distance: distanceKm(place, s) }));
       return { demo: true, time, stale: false, stations };
@@ -212,7 +210,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   }
 
   async function stations(params) {
-    // Auf rund 100 m gerundet, damit kleine Bewegungen keine neue Anfrage auslösen.
+    // Round to roughly 100 m so small movements do not trigger another request.
     const lat = Number(numberParam(params, 'lat', -90, 90).toFixed(3));
     const lng = Number(numberParam(params, 'lng', -180, 180).toFixed(3));
     const radius = numberParam(params, 'radius', 1, REACH);
@@ -222,7 +220,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     });
   }
 
-  // Für die gemerkten Orte bei den Favoriten genügt je Sorte die günstigste.
+  // Saved places only need the cheapest station for each fuel grade.
   async function cheapest(params) {
     const { stations: found, ...rest } = await stations(params);
     const best = Object.keys(FUELS).map((fuel) => comparePrices(found, fuel).best);
@@ -256,8 +254,8 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     };
   }
 
-  // Öffnungszeiten gibt es nur einzeln. Sie ändern sich selten, darum höchstens
-  // eine Abfrage je Tankstelle und Tag.
+  // Opening hours change infrequently and require a separate request per station. Fetch them at most
+  // once a day.
   async function hours(params) {
     const id = params.get('id') ?? '';
     if (!STATION_ID.test(id) || austrian(id)) throw new HttpError(400, 'Bitte eine gültige deutsche Tankstelle angeben.');
@@ -290,13 +288,13 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return { ...frame, start: prices[0]?.[0], sections: sections(prices, range, frame), ...extremes(prices, frame) };
   }
 
-  // Die Umgebung gemerkter Orte fragt der Server von selbst ab. Wie sie heißen,
-  // weiß nur der Browser: Ohne Anmeldung ließe sich das hier von überall lesen.
+  // The server polls the areas around saved places. Keep their names in the browser because the server
+  // is accessible without authentication.
   const position = (params) => ({ lat: numberParam(params, 'lat', -90, 90), lng: numberParam(params, 'lng', -180, 180) });
 
   function watch(params) {
     const place = position(params);
-    // Erfundene Preise muss niemand abfragen.
+    // Sample prices need no polling.
     if (!apiKey && !countries(place, REACH).at) return {};
     checkRecorder();
     recorder.watch(place);
@@ -315,7 +313,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const query = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'de,at', limit: '5', 'accept-language': 'de' });
     const result = await placeCache(q.toLowerCase(), async () => {
       const data = await getJson(`${NOMINATIM}?${query}`, 'Die Ortssuche', placeLimit);
-      // Österreich bleibt zur Unterscheidung gleichnamiger Orte sichtbar.
+      // Keep Austria in the display name to distinguish places with the same name.
       return data.map((p) => ({ name: p.display_name.replace(/, Deutschland$/, ''), lat: Number(p.lat), lng: Number(p.lon) }));
     });
     return { places: result.value };
@@ -333,7 +331,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   };
 
   function send(req, res, status, headers, body) {
-    // Unterwegs zählt jedes Kilobyte. Bilder sind schon gepackt.
+    // Compress text to save mobile bandwidth. Images are already compressed.
     const packed = /\bgzip\b/.test(req.headers['accept-encoding']) && !headers['Content-Type'].startsWith('image/');
     res.writeHead(status, { ...HEADERS, ...headers, Vary: 'Accept-Encoding', ...(packed && { 'Content-Encoding': 'gzip' }) });
     res.end(packed ? gzipSync(body) : body);
@@ -343,7 +341,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const headers = {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      // Daran merkt eine noch offene Seite, dass es eine neuere gibt.
+      // An open tab uses this header to detect a newer version.
       'X-Version': version,
     };
     send(req, res, status, headers, JSON.stringify(body));
@@ -381,8 +379,8 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   });
 
   if (recorder) {
-    // Jede Minute höchstens ein Ort. Für Deutschland genügt eine Abfrage,
-    // für Österreich braucht es je eine für Super 95 und Diesel.
+    // Poll at most one place per minute. Germany needs one request, Austria one each for Super 95 and
+    // diesel.
     const timer = setInterval(async () => {
       try {
         const place = recorder.due();

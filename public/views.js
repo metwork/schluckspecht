@@ -1,4 +1,4 @@
-// Bausteine, die Tankstellen zeigen. Sie merken sich nichts, alles kommt als Argument.
+// Stateless station components receive all data through their arguments.
 import { el, icon, logoNode, priceNode } from './dom.js';
 import { stationLink } from './routes.js';
 import { asOf, brandOf, cents, cityOf, countryOf, FUELS, FUELS_BY_COUNTRY, kilometers, streetOf, supports } from './stations.js';
@@ -22,12 +22,12 @@ const routeLink = (s) =>
     'Route',
   );
 
-// Die große Karte zeigt die günstigste Tankstelle ...
+// Show the cheapest station in the main card.
 export function bestStation(s, { fuel, average }) {
   const saving = average == null ? 0 : Math.round((average - s[fuel]) * 100);
   return [
     priceNode(s[fuel]),
-    // Das sagt der Specht.
+    // Text for the woodpecker's speech bubble.
     saving > 0 && el('p', { class: 'bubble', title: 'Vergleich mit allen geöffneten Tankstellen in der Liste' },
       `${saving} ct unter Ø der Liste`),
     el('p', { class: 'where' }, el('b', {}, brandOf(s).name), streetOf(s)),
@@ -36,7 +36,7 @@ export function bestStation(s, { fuel, average }) {
   ].filter(Boolean);
 }
 
-// ... oder sagt, warum es keine gibt.
+// Explain why no station is available.
 export function notice(text, label, action) {
   const message = el('p', {}, text);
   if (!label) return [message];
@@ -46,18 +46,18 @@ export function notice(text, label, action) {
   return [message, el('div', { class: 'actions' }, control)];
 }
 
-// Ein Ort zum Antippen, gefunden oder gemerkt
+// A selectable search result or saved place.
 export const placeItem = (symbol, name, address, onclick) =>
   el('li', {}, el('button', { type: 'button', onclick }, icon(symbol), el('span', {}, name, address && el('small', {}, address))));
 
-// So viel teurer ist sie als die günstigste, 0 heißt gleich günstig.
+// Price difference from the cheapest station. Zero means a tie.
 function extra(s, fuel, best) {
   const difference = best && s?.isOpen && s[fuel] != null ? s[fuel] - best[fuel] : null;
   return difference != null && difference < 0.0005 ? 0 : difference;
 }
 
-// Ein gemerkter Ort bei den Favoriten. `s` ist die günstigste Tankstelle in seinem
-// Umkreis, `best` die günstigste an allen gemerkten Orten.
+// For a saved place in Favorites, `s` is the cheapest station within its radius and `best` is the
+// cheapest across all saved places.
 export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
   const difference = extra(s, fuel, best);
   const where = s ? [logoNode(s), el('span', {}, brandOf(s).name), ` · ${kilometers(s.distance)}`] : [el('span', {}, text)];
@@ -74,9 +74,8 @@ export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
   );
 }
 
-// Eine Zeile der Liste, auf dem Handy auch die Tankstelle auf der Karte. Mit dem
-// kleinen Verlauf bei den Favoriten ist weniger Platz: Texte sind kürzer, und die
-// Adresse bekommt eine eigene Zeile.
+// Reuse list rows for the mobile map card. In Favorites, shorten the text and move the address to its
+// own line to make room for the chart.
 export function row(s, { fuel, best, level, favorite, trend }) {
   const difference = extra(s, fuel, best);
   const closed = s.isOpen === false;
@@ -115,7 +114,7 @@ export function row(s, { fuel, best, level, favorite, trend }) {
   );
 }
 
-// Alles zu einer Tankstelle, im Fenster und neben der Liste auf der Karte.
+// Station details for the mobile dialog and desktop map card.
 export function details(s, { fuel, tip, favorite, hours, chart, onFavorite, onClose }) {
   return el(
     'div',

@@ -1,28 +1,27 @@
-// Schreibt die Preise mit, denn Tankerkönig liefert keine alten: jede Antwort,
-// die ohnehin hereinkommt, und regelmäßig die Umgebung der gemerkten Orte.
+// Tankerkönig provides only current prices. Record incoming prices and periodically poll areas around
+// saved places to build a history.
 import { DatabaseSync } from 'node:sqlite';
 import { MAX_PLACES } from './public/stations.js';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const KEEP = 366 * DAY;
-// Kam länger keine Antwort, ist die Zeit dazwischen eine Lücke im Verlauf.
+// Longer periods without a response leave a gap in the history.
 const GAP = 60 * MINUTE;
 
-// So oft ist ein gemerkter Ort an der Reihe, und so lange bleibt er bekannt,
-// wenn ihn kein Gerät mehr meldet.
+// Polling interval and retention period for places that devices stop reporting.
 const INTERVAL = 15 * MINUTE;
 const FORGET = 90 * DAY;
 
-// Genauer als auf rund einen Kilometer muss der Server einen Ort nicht kennen.
+// The server only needs each location to within roughly one kilometer.
 const rounded = ({ lat, lng }) => [lat, lng].map((value) => Number(value.toFixed(2)));
 
 export function createRecorder(file, now = Date.now) {
   const db = new DatabaseSync(file);
-  // `latest` hält je Tankstelle den laufenden Zeitraum, `earlier` alle beendeten.
-  // So ändert eine Abfrage ohne neue Preise nur wenige Seiten der Datei.
+  // Keep the active interval for each station in `latest` and completed intervals in `earlier`. This
+  // limits writes to a few database pages when prices stay unchanged.
   db.exec(`
-    PRAGMA temp_store = MEMORY; -- Der Container darf nur in seinen Datenordner schreiben.
+    PRAGMA temp_store = MEMORY; -- The container can only write to its data directory.
     CREATE TABLE IF NOT EXISTS latest (
       station TEXT PRIMARY KEY, since INTEGER, until INTEGER, e5 REAL, e10 REAL, diesel REAL
     ) WITHOUT ROWID;
@@ -34,9 +33,9 @@ export function createRecorder(file, now = Date.now) {
       lat REAL, lng REAL, used INTEGER, asked INTEGER,
       PRIMARY KEY (lat, lng)
     ) WITHOUT ROWID;
-    DROP TABLE IF EXISTS areas; -- Am 28.12.2026 richtete es sich noch nach den Suchen.
+    DROP TABLE IF EXISTS areas; -- The 2026-12-28 schema still tracked searches.
   `);
-  // Bestehende deutsche Verläufe behalten. Super 95 ist weder E5 noch E10.
+  // Preserve existing German price history. Track Super 95 separately from E5 and E10.
   for (const table of ['latest', 'earlier']) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((column) => column.name === 'super95')) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN super95 REAL`);
@@ -56,8 +55,8 @@ export function createRecorder(file, now = Date.now) {
     try {
       for (const { id, e5, e10, diesel, super95 = null } of stations) {
         const empty = e5 == null && e10 == null && diesel == null && super95 == null;
-        // In Österreich können die Preise bei geöffneter Station aus der Auswahl
-        // fallen. Dann beginnt eine Lücke, auch wenn beide Sorten fehlen.
+        // E-Control may omit prices at an open station. Start a gap even when both fuel grades are
+        // missing.
         if (empty && !id.startsWith('at-')) continue;
         const last = find.get(id);
         if (empty && !last) continue;
@@ -71,13 +70,13 @@ export function createRecorder(file, now = Date.now) {
       }
       db.exec('COMMIT');
     } catch (error) {
-      // Bei voller Platte hat SQLite schon von sich aus abgebrochen.
+      // SQLite may already have rolled back after running out of disk space.
       if (db.isTransaction) db.exec('ROLLBACK');
       throw error;
     }
   }
 
-  // Der Verlauf einer Sorte ab `from` als Liste von [von, bis, Preis].
+  // Return [from, to, price] intervals for one fuel grade starting at `from`.
   function read(station, fuel, from) {
     const rows = db
       .prepare(
@@ -90,15 +89,15 @@ export function createRecorder(file, now = Date.now) {
     for (const { since, until, price } of rows) {
       const last = periods.at(-1);
       if (price == null) continue;
-      // Hier hat sich nur eine andere Sorte geändert.
+      // Only a different fuel grade changed here.
       if (last?.[1] === since && last[2] === price) last[1] = until;
       else periods.push([since, until, price]);
     }
     return periods;
   }
 
-  // Jedes Gerät meldet seine gemerkten Orte immer wieder, `used` ist das letzte Mal.
-  // Sind es zu viele, bleiben die zuletzt gemeldeten.
+  // Each device periodically reports its saved places. Store the last report in `used` and keep the most
+  // recently reported places when capacity is reached.
   function watch(place) {
     db.prepare('INSERT INTO places VALUES (?, ?, ?, 0) ON CONFLICT DO UPDATE SET used = excluded.used').run(...rounded(place), now());
     db.exec(`DELETE FROM places WHERE (lat, lng) NOT IN (SELECT lat, lng FROM places ORDER BY used DESC LIMIT ${MAX_PLACES})`);
@@ -108,7 +107,7 @@ export function createRecorder(file, now = Date.now) {
     db.prepare('DELETE FROM places WHERE lat = ? AND lng = ?').run(...rounded(place));
   }
 
-  // Der nächste Ort, dessen Preise fällig sind
+  // Next place due for a price update.
   function due() {
     const time = now();
     if (time - cleaned > DAY) {

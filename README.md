@@ -103,9 +103,9 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 
 ## Links im Browser
 
-Die Übersicht liegt unter `/`, die Karte unter `/karte` und die Favoriten unter `/favoriten`. Die Ortssuche öffnet sich unter `/suche`, die Quellenhinweise unter `/hinweise`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
+Die Übersicht liegt unter `/`, die Karte unter `/map` und die Favoriten unter `/favorites`. Die Ortssuche öffnet sich unter `/search`, die Quellenhinweise unter `/info`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
 
-Über „Details“ oder eine Tankstellenzeile kannst du den Link zu einer Station kopieren und in einem neuen Tab öffnen. Die Adresse `/tankstelle/<ID>` enthält zusätzlich die gerundeten Koordinaten der Tankstelle. So kann Schluckspecht sie auch außerhalb des aktuellen Umkreises finden. Der zuletzt gewählte Suchort bleibt erhalten. GPS-Position, Suchbegriffe und persönliche Favoriten bleiben aus der Adresse heraus. Ein geteilter Favoritenlink öffnet die Favoriten des jeweiligen Browsers.
+Über „Details“ oder eine Tankstellenzeile kannst du den Link zu einer Station kopieren und in einem neuen Tab öffnen. Die Adresse `/station/<ID>` enthält zusätzlich die gerundeten Koordinaten der Tankstelle. So kann Schluckspecht sie auch außerhalb des aktuellen Umkreises finden. Der zuletzt gewählte Suchort bleibt erhalten. GPS-Position, Suchbegriffe und persönliche Favoriten bleiben aus der Adresse heraus. Ein geteilter Favoritenlink öffnet die Favoriten des jeweiligen Browsers.
 
 ## Gut zu wissen
 

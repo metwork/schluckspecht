@@ -1,23 +1,22 @@
-// Gesten, wie man sie von Apps auf dem iPhone kennt.
+// Touch gestures for mobile devices.
 
-// Dort lässt sich die Seite über ihren Anfang hinaus ziehen, `scrollY` ist dann
-// negativ. Wer weit genug zieht, lädt neu.
+// On iPhone, pulling past the top makes `scrollY` negative. A long enough pull refreshes prices.
 export function pullToRefresh(refresh) {
-  // Erst wenn jemand auf Berührungen hört, zeigt Safari gedrückte Knöpfe (:active).
+  // Safari needs a touch listener to apply :active styles to buttons.
   document.addEventListener('touchstart', () => {}, { passive: true });
   document.addEventListener('touchend', () => { if (scrollY < -60) refresh(); }, { passive: true });
 }
 
-// Ein Fenster am unteren Rand lässt sich nach unten wegziehen, weit oder mit Schwung.
+// Dismiss the bottom sheet with a long drag or a quick downward flick.
 export function pullToClose(sheet) {
   let start = null;
   let distance = 0;
-  let speed = 0; // Pixel je Millisekunde
-  let moved = 0; // Zeitpunkt der letzten Bewegung
+  let speed = 0; // Pixels per millisecond
+  let moved = 0; // Timestamp of the last movement
 
   function begin({ touches, target, timeStamp }) {
-    if (distance) return; // Ein zweiter Finger ändert nichts.
-    // Im Diagramm zeigt der Finger auf einen Preis, und gescrollte Fenster scrollen zurück.
+    if (distance) return; // Ignore additional fingers.
+    // Leave chart interaction and scrolling back to the top of the sheet to their usual handlers.
     const free = touches.length === 1 && sheet.scrollTop <= 0 && !target.closest('.plot');
     start = free ? { x: touches[0].clientX, y: touches[0].clientY } : null;
     moved = timeStamp;

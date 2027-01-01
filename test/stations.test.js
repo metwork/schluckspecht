@@ -203,7 +203,7 @@ test('andere Tankstellen bekommen Name und Kürzel', () => {
   assert.deepEqual(brandOf({ brand: 'Lagerhaus' }), { name: 'Lagerhaus', initials: 'LA' });
   assert.deepEqual(brandOf({ brand: 'Freie Tankstelle', name: 'TANKHOF MÜLLER' }), { name: 'Tankhof Müller', initials: 'TM' });
   assert.deepEqual(brandOf({ brand: '', name: '' }), { name: 'Tankstelle', initials: 'TA' });
-  // "Jettingen" ist nicht JET, "Startank" nicht star.
+  // Avoid matching “Jettingen” to JET or “Startank” to star.
   assert.equal(brandOf({ brand: 'Startank' }).logo, undefined);
   assert.equal(brandOf({ brand: '', name: 'Tankstelle Jettingen' }).logo, undefined);
 });

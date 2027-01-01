@@ -7,8 +7,8 @@ const HOUR = 3_600_000;
 const now = Date.parse('2027-01-01T12:15:00Z');
 const station = { country: 'DE', isOpen: true, e5: 1.8, e10: 1.74, diesel: 1.7, time: now };
 
-// Die Angaben sind Stunden vor der letzten Meldung. Die Tagesabschnitte kommen
-// wie in der App vom Server, auch bei einer Änderung im Moment der Abfrage.
+// Times are hours before the latest reading. Build daily sections as the server does, including a price
+// change at the instant of the request.
 function history(...periods) {
   const end = now - 1000;
   const frame = timeFrame(RANGES.day, now);
