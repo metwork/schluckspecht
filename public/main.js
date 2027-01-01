@@ -5,7 +5,8 @@ import { createHistoryLoader } from './history.js';
 import { createHours, hoursContent } from './hours.js';
 import { createMap } from './map.js';
 import { currentPosition, HERE, LAST_SEEN, restoreLocation } from './position.js';
-import { asOf, comparePrices, countryOf, distanceKm, FUELS, FUELS_BY_COUNTRY, MAX_PLACES, REACH, sortStations, supports, tidy } from './stations.js';
+import { readRoute, stationLink, views } from './routes.js';
+import { asOf, brandOf, comparePrices, countryOf, distanceKm, FUELS, FUELS_BY_COUNTRY, MAX_PLACES, REACH, sortStations, supports, tidy } from './stations.js';
 import { pullToClose, pullToRefresh } from './touch.js';
 import { createTrends } from './trend.js';
 import { keepCopy, renew } from './update.js';
@@ -18,6 +19,10 @@ const MAX_FAVORITES = 50;
 const RADII = [2, 5, 10, 15, 25];
 const SAME_PLACE = 0.2; // Kilometer, der eigene Standort schwankt.
 const MAP_CENTER = 'Kartenausschnitt';
+const TITLES = {
+  list: 'Übersicht', map: 'Karte', favorites: 'Favoriten',
+  search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte',
+};
 // Ab dieser Breite steht die Karte neben der Liste, siehe style.css.
 const wide = matchMedia('(min-width: 921px)');
 
@@ -55,7 +60,8 @@ let favorites = load('favorites', []);
 let savedPlaces = load('places', []).map((place) => ({ radius: settings.radius, ...place }));
 save('places', savedPlaces);
 
-let view = 'list'; // oder 'map' (nur auf dem Handy) oder 'favorites'
+let route = readRoute(new URL(location.href), history.state?.view);
+let view = visibleView();
 const data = { list: null, favorites: null };
 const scroll = { list: 0, favorites: 0 };
 let error = null;
@@ -63,10 +69,8 @@ let requestId = 0;
 // Zählt die Ortswechsel mit. So gilt ein Standort nicht mehr, wenn inzwischen ein Ort gewählt ist.
 let placeId = 0;
 let waiting = settings.followLocation;
-// Die Tankstelle auf der Karte, 'auto' steht für die günstigste.
-let selected = 'auto';
-// Die Tankstelle im Fenster, nur auf dem Handy
-let opened = null;
+// Ohne ausdrückliche Auswahl zeigt die Karte die günstigste Tankstelle.
+let selected = null;
 
 const source = () => (view === 'favorites' ? 'favorites' : 'list');
 const isFavorite = (s) => favorites.some((f) => f.id === s.id);
@@ -132,7 +136,7 @@ function renderHead(result) {
   $('title').replaceChildren(
     view === 'favorites'
       ? 'Favoriten'
-      : el('button', { type: 'button', 'aria-haspopup': 'dialog', onclick: openPlaceDialog }, el('span', {}, name), icon('down')),
+      : el('a', { href: '/suche', 'data-route': '', 'aria-haspopup': 'dialog' }, el('span', {}, name), icon('down')),
   );
   $('save-place').hidden = waiting || view === 'favorites';
   $('save-place').classList.toggle('saved', Boolean(saved));
@@ -171,14 +175,14 @@ function heroContent(all, { best, average }) {
     return [
       view === 'favorites' ? 'Deine günstigste Tankstelle' :
         all.some((s) => s.country === 'AT') ? `${name} · günstigste Meldung` : `${name} am günstigsten`,
-      bestStation(best, { fuel, average, onOpen: () => open(best) }),
+      bestStation(best, { fuel, average }),
     ];
   }
   if (error) return ['Das hat nicht geklappt', notice(error, 'Erneut versuchen', refresh)];
   if (view === 'favorites' && !favorites.length) {
     return savedPlaces.length
-      ? ['Und deine Tankstelle?', notice('Tippe in ihren Details auf „Merken“, dann steht sie hier mit Preis und Verlauf.', 'Zur Übersicht', () => setView('list'))]
-      : ['Noch keine Favoriten', notice('Orte merkst du dir mit dem Stern neben dem Namen, Tankstellen in ihren Details.', 'Zur Übersicht', () => setView('list'))];
+      ? ['Und deine Tankstelle?', notice('Tippe in ihren Details auf „Merken“, dann steht sie hier mit Preis und Verlauf.', 'Zur Übersicht', '/')]
+      : ['Noch keine Favoriten', notice('Orte merkst du dir mit dem Stern neben dem Namen, Tankstellen in ihren Details.', 'Zur Übersicht', '/')];
   }
   if (waiting && view !== 'favorites') {
     const last = settings.place.name === HERE ? 'Letzten Standort' : settings.place.name;
@@ -203,7 +207,10 @@ function render() {
   const others = sortStations(all.filter((s) => s !== best), fuel, settings.sort);
 
   document.body.dataset.view = view;
-  for (const button of document.querySelectorAll('nav button')) button.setAttribute('aria-current', String(button.dataset.view === view));
+  for (const link of document.querySelectorAll('nav a')) link.setAttribute('aria-current', link.dataset.view === view ? 'page' : 'false');
+  const reveal = !selected && Boolean(route.id);
+  resolveSelection(all);
+  document.title = (selected ? brandOf(selected).name : TITLES[route.panel ?? route.view]) + ' · Schluckspecht';
   const isEmpty = view === 'favorites' && !favorites.length && !savedPlaces.length;
   renderHead(isEmpty ? null : data[source()]);
   renderPlaces();
@@ -224,17 +231,18 @@ function render() {
 
   // Ohne Standort hat die Karte noch keine Mitte.
   if (!waiting || view === 'favorites') {
+    const outside = selected && !all.some((s) => s.id === selected.id);
     map.show({
       // Was vorn steht, behält bei Platzmangel sein Preisschild.
-      stations: sortStations(all, fuel, 'price'),
+      stations: outside ? [selected] : sortStations(all, fuel, 'price'),
       place: settings.place,
       radius: currentRadius(),
-      whole: view === 'favorites',
+      whole: outside || view === 'favorites',
       fuel,
       level: (s) => (s === best ? 'top' : level(s)),
     });
   }
-  renderSelection();
+  renderSelection(all, compared, reveal);
 }
 
 const stationRow = (s, { best, level }) =>
@@ -244,7 +252,6 @@ const stationRow = (s, { best, level }) =>
     level,
     favorite: view !== 'favorites' && isFavorite(s),
     trend: view === 'favorites' && !s.osm && supports(s, fuel) && trend(s.id, fuel, s.updated ?? s.time),
-    onOpen: () => open(s),
   });
 
 function stationDetails(s, onClose) {
@@ -261,38 +268,125 @@ function stationDetails(s, onClose) {
 }
 
 // Die Tankstelle auf der Karte und das Fenster auf dem Handy
-function renderSelection(reveal = false) {
-  const all = stations();
-  const compared = comparePrices(all, fuel);
+function renderSelection(all, compared, reveal) {
   // Aus den Favoriten entfernte Tankstellen fehlen in der Liste, bleiben aber offen.
-  const current = (s) => s && (all.find((x) => x.id === s.id) ?? s);
-
-  const automatic = selected === 'auto';
-  const s = automatic ? compared.best : current(selected);
-  // Neben der Liste steht die günstigste schon groß, auf dem Handy gehört sie zur Karte.
-  const hidden = !s || (wide.matches ? automatic : view !== 'map');
+  const s = selected ? all.find((x) => x.id === selected.id) ?? selected : compared.best;
+  const hidden = !s || (wide.matches ? !selected : view !== 'map');
   $('map-card').hidden = hidden;
-  if (!hidden) $('map-card').replaceChildren(wide.matches ? stationDetails(s, () => select(null)) : stationRow(s, compared));
+  if (!hidden) $('map-card').replaceChildren(wide.matches ? stationDetails(s, closePanel) : stationRow(s, compared));
   map.select(s?.id ?? null, { reveal, covered: wide.matches ? $('map-card').offsetHeight : 0 });
-  for (const button of $('stations').querySelectorAll('.row')) button.classList.toggle('active', !automatic && button.dataset.id === s?.id);
+  for (const link of $('stations').querySelectorAll('.row')) link.classList.toggle('active', link.dataset.id === selected?.id);
 
-  if (opened) $('station-dialog').replaceChildren(stationDetails(current(opened), () => $('station-dialog').close()));
+  const dialog = $('station-dialog');
+  if (selected && !wide.matches && route.panel === 'station') {
+    dialog.replaceChildren(stationDetails(s, () => dialog.close()));
+    if (!dialog.open) {
+      dialog.showModal();
+      dialog.querySelector('h2').focus();
+    }
+  } else dialog.close();
 }
 
-// ---------- Auswahl und Fenster ----------
-function select(station) {
-  selected = station;
-  renderSelection(true);
-  if (station) checkStation(station);
+// ---------- Browsernavigation ----------
+// Bei breiten Fenstern ist die Karte schon Teil der Übersicht.
+function visibleView() {
+  return wide.matches && route.view === 'map' ? 'list' : route.view;
 }
 
-function open(station) {
-  if (wide.matches) return select(station);
-  opened = station;
-  renderSelection();
-  $('station-dialog').showModal();
-  $('station-dialog').querySelector('h2').focus();
-  checkStation(station);
+function navigate(href, replace = false) {
+  const url = new URL(href, location.href);
+  if (url.href === location.href) {
+    if (!route.panel) scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  const next = readRoute(url, route.view);
+  // Ein anderes Preisschild wechselt nur die Auswahl auf der Karte.
+  const swap = next.panel && next.panel === route.panel;
+  const from = swap ? history.state?.from : location.pathname + location.search;
+  const state = next.panel ? { view: next.view, from } : null;
+  if (swap || replace) history.replaceState(state, '', url);
+  else history.pushState(state, '', url);
+  showRoute();
+}
+
+function closePanel() {
+  // Direkt geöffnete Links haben keinen Vorgänger innerhalb der App.
+  if (history.state?.from) history.back();
+  else navigate(views[route.view], true);
+}
+
+function showRoute() {
+  const before = view;
+  route = readRoute(new URL(location.href), history.state?.view);
+  view = visibleView();
+  if (before !== view) {
+    if (before !== 'map') scroll[before] = scrollY;
+    if (view === 'favorites' || before === 'favorites') { country = ''; chosenFuel = null; }
+    error = null;
+  }
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
+  selected = null;
+  render();
+  if (before !== view) {
+    scrollTo(0, scroll[view] ?? 0);
+    const result = data[source()];
+    if (Date.now() - (result?.time ?? 0) > MAX_AGE || (result?.coverage?.more && !result.extending)) refresh();
+  }
+  if (route.panel === 'search') openPlaceDialog();
+  if (route.panel === 'info') $('info-dialog').showModal();
+}
+
+// Bei einer neuen Suche gehört eine noch offene Detailadresse zur alten Auswahl.
+function clearSelection() {
+  selected = null;
+  if (!route.panel && route.view === view) return;
+  const path = views[view];
+  const back = history.state?.from === path;
+  route = { view };
+  if (back) history.back();
+  else history.replaceState(null, '', path);
+}
+
+// Ein geteilter Link kann auf eine Tankstelle außerhalb des eigenen Suchkreises
+// zeigen. Dafür reicht eine kleine Suche am Standort der Tankstelle.
+async function findLinkedStation(request) {
+  let station;
+  if (request.point) {
+    request.loading = true;
+    const params = around(request.point, 1);
+    if (request.id.startsWith('at-')) params.country = 'AT';
+    if (!request.id.startsWith('at-osm-')) params.quick = 1;
+    try {
+      const result = await api('stations', params);
+      if (route !== request) return;
+      station = result.stations.find((s) => s.id === request.id);
+      if (station) {
+        selected = {
+          time: result.time, stale: result.stale, ...station, origin: request.point,
+          showCountry: true, distance: distanceKm(settings.place, station),
+        };
+        request.external = true;
+      }
+    } catch (failure) {
+      // Bei einem vorübergehenden Ausfall bleibt der Link für einen neuen Versuch erhalten.
+      if (route === request) toast(failure.message);
+      return;
+    } finally {
+      request.loading = false;
+    }
+  }
+  if (station) render();
+  else {
+    toast('Die verlinkte Tankstelle wurde nicht gefunden.');
+    navigate(views[route.view], true);
+  }
+}
+
+function resolveSelection(all) {
+  if (!route.id || selected || route.loading) return;
+  selected = all.find((s) => s.id === route.id);
+  if (selected) checkStation(selected);
+  else if (error || (data[source()] && !data[source()].extending)) findLinkedStation(route);
 }
 
 function openPlaceDialog() {
@@ -342,7 +436,10 @@ const trend = createTrends(loadHistory);
 const hours = createHours((params) => api('hours', params));
 
 const map = createMap($('map'), {
-  onSelect: (id) => select(stations().find((s) => s.id === id)),
+  onSelect(id) {
+    const station = stations().find((s) => s.id === id);
+    if (station) navigate(stationLink(station, !wide.matches));
+  },
   onMove(center) {
     $('search-here').hidden = view === 'favorites' || distanceKm(center, settings.place) < currentRadius() / 2;
     $('search-here').onclick = () => setPlace({ name: MAP_CENTER, ...center });
@@ -496,6 +593,14 @@ async function refresh() {
     if (data[target] || view === 'map') toast(failure.message);
   }
   $('refresh').disabled = false;
+  // Auch eine Station außerhalb des Suchkreises braucht beim Aktualisieren neue Preise.
+  if (target === source() && route.external && !route.loading) {
+    const current = stations().find((s) => s.id === route.id);
+    if (current) {
+      selected = current;
+      route.external = false;
+    } else findLinkedStation(route);
+  }
   render();
 }
 
@@ -519,7 +624,7 @@ function toggleFavorite(s) {
     favorites = [...favorites, entry];
   }
   save('favorites', favorites);
-  if (view === 'favorites') {
+  if (view === 'favorites' && data.favorites) {
     const { stations: shown } = data.favorites;
     data.favorites.stations = isFavorite(s) ? [...shown, s] : shown.filter((f) => f.id !== s.id);
   } else {
@@ -527,7 +632,8 @@ function toggleFavorite(s) {
   }
   render();
   // Der Knopf wurde neu gezeichnet und soll den Fokus behalten.
-  $(opened ? 'station-dialog' : 'map-card').querySelector('.star')?.focus();
+  const container = $('station-dialog').open ? $('station-dialog') : $('map-card');
+  container.querySelector('.star')?.focus();
 }
 
 function storePlaces(places) {
@@ -570,7 +676,6 @@ function searchAgain() {
   $('search-here').hidden = true;
   data.list = null;
   error = null;
-  selected = 'auto';
   scroll.list = 0;
   if (view === 'list') scrollTo(0, 0);
   render();
@@ -591,29 +696,22 @@ function setPlace(place, followLocation = false) {
   if (view === 'favorites') {
     scroll.favorites = scrollY;
     view = 'list';
+    if (!route.panel) {
+      history.pushState(null, '', views.list);
+      route = { view };
+    }
   }
+  clearSelection();
   $('place-dialog').close();
   changePlace(place, followLocation);
 }
 
 function setRadius(radius) {
+  clearSelection();
   const saved = savedPlace();
   if (saved) storePlaces(savedPlaces.map((p) => (p === saved ? { ...p, radius } : p)));
   else settings.radius = radius;
   searchAgain();
-}
-
-function setView(next) {
-  if (next === view) return scrollTo({ top: 0, behavior: 'smooth' });
-  if (view !== 'map') scroll[view] = scrollY;
-  if (next === 'favorites' || view === 'favorites') { country = ''; chosenFuel = null; }
-  view = next;
-  selected = 'auto';
-  error = null;
-  render();
-  scrollTo(0, scroll[view] ?? 0);
-  const result = data[source()];
-  if (Date.now() - (result?.time ?? 0) > MAX_AGE || (result?.coverage?.more && !result.extending)) refresh();
 }
 
 function setLocating(active) {
@@ -687,9 +785,9 @@ for (const [name, change] of [
     chosenFuel = value;
     if (value !== 'super95') settings.fuel = value;
     if (value === 'super95' || value === 'diesel') settings.atFuel = value;
-    selected = 'auto';
+    clearSelection();
   }],
-  ['country', (value) => { country = value; chosenFuel = null; selected = 'auto'; }],
+  ['country', (value) => { country = value; chosenFuel = null; clearSelection(); }],
   ['sort', (value) => { settings.sort = value; }],
 ]) {
   for (const input of document.querySelectorAll(`[name="${name}"]`)) {
@@ -700,11 +798,18 @@ for (const [name, change] of [
 const radius = $('radius').querySelector('select');
 radius.replaceChildren(...RADII.map((km) => el('option', { value: km }, `${km} km`)));
 radius.addEventListener('change', () => setRadius(Number(radius.value)));
-for (const button of document.querySelectorAll('nav button')) button.addEventListener('click', () => setView(button.dataset.view));
+history.scrollRestoration = 'manual';
+window.addEventListener('popstate', showRoute);
+document.addEventListener('click', (event) => {
+  const link = event.target.closest('a[data-route]');
+  // Neue Tabs, Kontextmenü und das Kopieren der Adresse bleiben beim Browser.
+  if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  navigate(link.href);
+});
 $('refresh').addEventListener('click', refreshHere);
 $('locate').addEventListener('click', () => follow(true));
 $('locate-here').addEventListener('click', () => follow(true));
-$('open-search').addEventListener('click', openPlaceDialog);
 $('search').addEventListener('submit', searchPlace);
 $('save-place').addEventListener('click', openSaveDialog);
 
@@ -717,7 +822,11 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (event.target === dialog && !inside) dialog.close();
   });
 }
-$('station-dialog').addEventListener('close', () => { opened = null; });
+for (const [id, panel] of [['station-dialog', 'station'], ['place-dialog', 'search'], ['info-dialog', 'info']]) {
+  $(id).addEventListener('close', () => {
+    if (!$(id).open && route.panel === panel && !(panel === 'station' && wide.matches)) closePanel();
+  });
+}
 pullToClose($('station-dialog'));
 pullToRefresh(refreshHere);
 
@@ -742,13 +851,11 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => { if (error) refresh(); });
 wide.addEventListener('change', () => {
-  if (wide.matches && view === 'map') view = 'list';
-  $('station-dialog').close();
+  view = visibleView();
   render();
 });
 
-$('show-info').addEventListener('click', () => $('info-dialog').showModal());
 $('version').textContent = `Version ${version}`;
-render();
+showRoute();
 refreshHere();
 keepCopy();

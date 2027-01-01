@@ -101,6 +101,12 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 - Sie startet aus einer Kopie auf dem Gerät, darum sofort und auch bei schlechtem Netz. Preise kommen immer vom Server. Gibt es eine neue Version, erneuert sich die Kopie von selbst.
 - Nach unten ziehen lädt die Preise neu. Das Fenster mit den Details lässt sich nach unten wegziehen.
 
+## Links im Browser
+
+Die Übersicht liegt unter `/`, die Karte unter `/karte` und die Favoriten unter `/favoriten`. Die Ortssuche öffnet sich unter `/suche`, die Quellenhinweise unter `/hinweise`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
+
+Über „Details“ oder eine Tankstellenzeile kannst du den Link zu einer Station kopieren und in einem neuen Tab öffnen. Die Adresse `/tankstelle/<ID>` enthält zusätzlich die gerundeten Koordinaten der Tankstelle. So kann Schluckspecht sie auch außerhalb des aktuellen Umkreises finden. Der zuletzt gewählte Suchort bleibt erhalten. GPS-Position, Suchbegriffe und persönliche Favoriten bleiben aus der Adresse heraus. Ein geteilter Favoritenlink öffnet die Favoriten des jeweiligen Browsers.
+
 ## Gut zu wissen
 
 - Schluckspecht merkt sich die letzte Ortswahl in diesem Browser, auch nach einem Neustart oder einer längeren Pause. Das gilt für Suchtreffer, gemerkte Orte und „Hier suchen“ auf der Karte. Ein Tipp auf den Ortsnamen öffnet die Auswahl.

@@ -9,6 +9,7 @@ import { countries, inAustria } from './countries.js';
 import { demoHistory, demoHours, demoPrices, demoStations } from './demo.js';
 import { createLimit } from './limit.js';
 import { extremes, RANGES, sections, timeFrame } from './public/history.js';
+import { APP_PAGE } from './public/routes.js';
 import { comparePrices, distanceKm, FUELS, REACH } from './public/stations.js';
 import { version } from './public/version.js';
 
@@ -51,7 +52,7 @@ const COPY_SCRIPT = '/sw.js';
 const copied = readdirSync(PUBLIC_DIR, { recursive: true })
   .map((file) => `/${file.replaceAll(path.sep, '/')}`.replace('/index.html', '/'))
   .filter((file) => (file === '/' || TYPES[path.extname(file)]) && file !== COPY_SCRIPT);
-const copyHead = `const version = ${JSON.stringify(version)};\nconst files = ${JSON.stringify(copied)};\n`;
+const copyHead = `const version = ${JSON.stringify(version)};\nconst files = ${JSON.stringify(copied)};\nconst appPage = ${APP_PAGE};\n`;
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -349,7 +350,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   }
 
   async function sendFile(req, res, pathname) {
-    const file = path.join(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
+    const file = path.join(PUBLIC_DIR, APP_PAGE.test(pathname) ? 'index.html' : pathname);
     const type = TYPES[path.extname(file)];
     if (!file.startsWith(PUBLIC_DIR + path.sep) || !type) throw new HttpError(404, 'Nicht gefunden.');
     const content = await readFile(file).catch(() => {

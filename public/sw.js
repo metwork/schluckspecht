@@ -1,5 +1,5 @@
 // Hält eine Kopie der App auf dem Gerät. So startet sie sofort, auch bei schlechtem
-// Netz. `version` und `files` stellt der Server diesem Skript voran, siehe app.js.
+// Netz. `version`, `files` und `appPage` stellt der Server diesem Skript voran, siehe app.js.
 const PREFIX = 'schluckspecht-';
 const CACHE = PREFIX + version;
 
@@ -24,7 +24,8 @@ self.addEventListener('activate', (event) => {
 // Preise kommen immer vom Server, Kartenkacheln von OpenStreetMap.
 self.addEventListener('fetch', (event) => {
   const { origin, pathname } = new URL(event.request.url);
-  if (origin !== location.origin || !files.includes(pathname)) return;
-  const stored = async () => (await (await caches.open(CACHE)).match(pathname)) ?? fetch(event.request);
+  const file = appPage.test(pathname) ? '/' : pathname;
+  if (origin !== location.origin || event.request.method !== 'GET' || !files.includes(file)) return;
+  const stored = async () => (await (await caches.open(CACHE)).match(file)) ?? fetch(event.request);
   event.respondWith(stored());
 });

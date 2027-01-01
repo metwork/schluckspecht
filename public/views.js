@@ -1,8 +1,7 @@
 // Bausteine, die Tankstellen zeigen. Sie merken sich nichts, alles kommt als Argument.
 import { el, icon, logoNode, priceNode } from './dom.js';
+import { stationLink } from './routes.js';
 import { asOf, brandOf, cents, cityOf, countryOf, FUELS, FUELS_BY_COUNTRY, kilometers, streetOf, supports } from './stations.js';
-
-const button = (className, label, onclick) => el('button', { type: 'button', class: className, onclick }, label);
 
 function badge(s) {
   const country = countryOf(s);
@@ -24,7 +23,7 @@ const routeLink = (s) =>
   );
 
 // Die große Karte zeigt die günstigste Tankstelle ...
-export function bestStation(s, { fuel, average, onOpen }) {
+export function bestStation(s, { fuel, average }) {
   const saving = average == null ? 0 : Math.round((average - s[fuel]) * 100);
   return [
     priceNode(s[fuel]),
@@ -33,15 +32,19 @@ export function bestStation(s, { fuel, average, onOpen }) {
       `${saving} ct unter Ø der Liste`),
     el('p', { class: 'where' }, el('b', {}, brandOf(s).name), streetOf(s)),
     el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt`, s.showCountry && badge(s)),
-    el('div', { class: 'actions' }, routeLink(s), button('ghost', 'Details', onOpen)),
+    el('div', { class: 'actions' }, routeLink(s), el('a', { class: 'ghost', href: stationLink(s), 'data-route': '' }, 'Details')),
   ].filter(Boolean);
 }
 
 // ... oder sagt, warum es keine gibt.
-export const notice = (text, label, onclick) => [
-  el('p', {}, text),
-  ...(label ? [el('div', { class: 'actions' }, button('primary', label, onclick))] : []),
-];
+export function notice(text, label, action) {
+  const message = el('p', {}, text);
+  if (!label) return [message];
+  const control = typeof action === 'string'
+    ? el('a', { class: 'primary', href: action, 'data-route': '' }, label)
+    : el('button', { type: 'button', class: 'primary', onclick: action }, label);
+  return [message, el('div', { class: 'actions' }, control)];
+}
 
 // Ein Ort zum Antippen, gefunden oder gemerkt
 export const placeItem = (symbol, name, address, onclick) =>
@@ -74,7 +77,7 @@ export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
 // Eine Zeile der Liste, auf dem Handy auch die Tankstelle auf der Karte. Mit dem
 // kleinen Verlauf bei den Favoriten ist weniger Platz: Texte sind kürzer, und die
 // Adresse bekommt eine eigene Zeile.
-export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
+export function row(s, { fuel, best, level, favorite, trend }) {
   const difference = extra(s, fuel, best);
   const closed = s.isOpen === false;
   const status = closed ? 'Geschlossen' : s.isOpen ? 'Geöffnet' : 'Öffnungsstatus unbekannt';
@@ -84,8 +87,8 @@ export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
   const lines = trend ? [address, distance] : [[distance, address].filter(Boolean).join(' · ')];
   const alternative = s.country === 'AT' ? 'Super 95' : 'E5 / E10';
   return el(
-    'button',
-    { type: 'button', class: closed ? 'row closed' : 'row', 'data-id': s.id, onclick: onOpen },
+    'a',
+    { href: stationLink(s), 'data-route': '', class: closed ? 'row closed' : 'row', 'data-id': s.id },
     el('span', { class: 'row-logo', title: status },
       logoNode(s),
       el('span', {
