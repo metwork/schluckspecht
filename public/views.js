@@ -29,7 +29,8 @@ export function bestStation(s, { fuel, average, onOpen }) {
   return [
     priceNode(s[fuel]),
     // Das sagt der Specht.
-    saving > 0 && el('p', { class: 'bubble' }, `${saving} ct unterm Schnitt`),
+    saving > 0 && el('p', { class: 'bubble', title: 'Vergleich mit allen geöffneten Tankstellen in der Liste' },
+      `${saving} ct unter Ø der Liste`),
     el('p', { class: 'where' }, el('b', {}, brandOf(s).name), streetOf(s)),
     el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt`, s.showCountry && badge(s)),
     el('div', { class: 'actions' }, routeLink(s), button('ghost', 'Details', onOpen)),
@@ -112,7 +113,7 @@ export function row(s, { fuel, best, level, favorite, trend, onOpen }) {
 }
 
 // Alles zu einer Tankstelle, im Fenster und neben der Liste auf der Karte.
-export function details(s, { fuel, favorite, hours, chart, onFavorite, onClose }) {
+export function details(s, { fuel, tip, favorite, hours, chart, onFavorite, onClose }) {
   return el(
     'div',
     { class: s.osm ? 'station location-only' : 'station' },
@@ -131,7 +132,12 @@ export function details(s, { fuel, favorite, hours, chart, onFavorite, onClose }
         el('div', { class: key === fuel ? 'active' : null }, el('dt', {}, FUELS[key]), el('dd', {}, priceNode(s[key]))),
       ),
     ),
-    el('p', { class: s.stale ? 'facts stale' : 'facts' }, el('span', {}, s.osm ? 'Nur Standort' : s.unavailable ? 'Keine aktuelle Meldung' : asOf(s)), el('span', {}, `${kilometers(s.distance)} entfernt`)),
+    el('div', {},
+      el('p', { class: s.stale ? 'facts stale' : 'facts' },
+        el('span', {}, s.osm ? 'Nur Standort' : s.unavailable ? 'Keine aktuelle Meldung' : asOf(s)),
+        el('span', {}, `${kilometers(s.distance)} entfernt`)),
+      tip,
+    ),
     s.osm && el('p', { class: 'source' },
       el('a', { href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener' }, '© OpenStreetMap-Mitwirkende'),
       ' · Zu diesem Standort ist keine eindeutige Preismeldung verfügbar.'),

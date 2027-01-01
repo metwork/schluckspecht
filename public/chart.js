@@ -148,7 +148,7 @@ export function createChart({ load, range, onRange }) {
     let next;
     let failed = false;
     try {
-      next = content(await load(request), request.fuel, RANGES[request.range]);
+      next = content(await load(request, shown.time), request.fuel, RANGES[request.range]);
     } catch (failure) {
       next = empty(failure.message);
       failed = true;

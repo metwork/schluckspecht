@@ -12,6 +12,22 @@ export const RANGES = {
   year: { name: 'Jahr', title: 'Spanne je Woche', days: 364, span: 7 },
 };
 
+// Tipp, Diagramm und Favoriten teilen sich denselben Tagesverlauf pro Preisstand.
+export function createHistoryLoader(load) {
+  const days = new Map();
+  return (params, time) => {
+    if (params.range !== 'day') return load(params);
+    const key = `${params.id} ${params.fuel} ${time}`;
+    if (!days.has(key)) {
+      if (days.size >= 100) days.delete(days.keys().next().value);
+      const request = load(params);
+      days.set(key, request);
+      request.catch(() => days.delete(key));
+    }
+    return days.get(key);
+  };
+}
+
 // Die Mitternacht davor, wahlweise ein paar Tage früher oder später
 function midnight(time, days = 0) {
   const date = new Date(time);

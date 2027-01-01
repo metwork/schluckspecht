@@ -4,7 +4,7 @@ import { test } from 'node:test';
 // Tage beginnen um Mitternacht hier, egal wo der Test läuft. Die Zeitzone muss
 // stehen, bevor das Modul geladen ist.
 process.env.TZ = 'Europe/Berlin';
-const { extremes, extremeText, periodText, priceTicks, RANGES, sections, startText, timeFrame, timeTicks } = await import('../public/history.js');
+const { createHistoryLoader, extremes, extremeText, periodText, priceTicks, RANGES, sections, startText, timeFrame, timeTicks } = await import('../public/history.js');
 
 const { day, week, month, year } = RANGES;
 const at = (text) => new Date(text).getTime();
@@ -102,4 +102,29 @@ test('wann der tiefste oder höchste Preis galt', () => {
 test('seit wann aufgezeichnet wird', () => {
   assert.equal(clean(startText(at('2026-12-28T09:05'), NOW)), 'Aufgezeichnet ab heute, 09:05 Uhr');
   assert.equal(clean(startText(at('2026-12-27T09:05'), NOW)), 'Aufgezeichnet ab 27. Dezember');
+});
+
+test('Tipp und Diagramm teilen nur den Tagesverlauf derselben Station, Sorte und Abrufzeit', async () => {
+  let calls = 0;
+  const load = createHistoryLoader(async () => ++calls);
+  const params = { id: 'a', fuel: 'diesel', range: 'day' };
+  const pending = load(params, NOW);
+  assert.equal(load(params, NOW), pending);
+  assert.equal(await pending, 1);
+  assert.equal(await load(params, NOW), 1);
+  assert.equal(await load({ ...params, fuel: 'e5' }, NOW), 2);
+  assert.equal(await load({ ...params, id: 'b' }, NOW), 3);
+  assert.equal(await load({ ...params, range: 'week' }, NOW), 4);
+  assert.equal(await load(params, NOW + 1), 5);
+});
+
+test('nach einem Fehler kann der Tagesverlauf erneut geladen werden', async () => {
+  let calls = 0;
+  const load = createHistoryLoader(async () => {
+    if (++calls === 1) throw new Error('offline');
+    return 'online';
+  });
+  const params = { id: 'a', fuel: 'e10', range: 'day' };
+  await assert.rejects(load(params, NOW), /offline/);
+  assert.equal(await load(params, NOW), 'online');
 });

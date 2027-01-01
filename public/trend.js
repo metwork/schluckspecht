@@ -1,4 +1,4 @@
-// Kleine Verläufe der letzten 24 Stunden für die gemerkten Tankstellen.
+// Kleine Preisverläufe für den Tanktipp und die gemerkten Tankstellen.
 import { stepLine } from './chart.js';
 import { el, svg } from './dom.js';
 
@@ -6,9 +6,12 @@ const HEIGHT = 40;
 const EDGE = 5; // Platz für Linie und Punkt
 const MIN_SPAN = 0.05; // Euro, sonst sähe schon ein Cent wie ein Preissprung aus.
 
-function draw({ sections, low, high, from, to }) {
-  const spare = Math.max(0, MIN_SPAN - (high[2] - low[2])) / 2;
-  const [bottom, top] = [low[2] - spare, high[2] + spare];
+function draw({ sections, from, to }) {
+  const values = sections.map((s) => s.low);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const spare = Math.max(0, MIN_SPAN - (high - low)) / 2;
+  const [bottom, top] = [low - spare, high + spare];
   const x = (time) => ((time - from) / (to - from)) * 100;
   const y = (price) => EDGE + ((top - price) / (top - bottom)) * (HEIGHT - 2 * EDGE);
   // Die Fläche reicht unter jedem lückenlosen Stück der Linie bis zum Rand.
@@ -25,23 +28,23 @@ function draw({ sections, low, high, from, to }) {
   ];
 }
 
-// `time` ist der Stand der Preise: Mit neuen Preisen laden auch die Verläufe neu.
-// Bis dahin bleiben die alten stehen.
+export function trendLine(history, duration) {
+  const node = el('span', { class: 'trend', 'aria-hidden': 'true' });
+  if (history) {
+    const to = history.sections.at(-1).to;
+    const from = to - duration;
+    const sections = history.sections.filter((s) => s.to > from).map((s) => ({ ...s, from: Math.max(s.from, from) }));
+    node.append(...draw({ sections, from, to }));
+  }
+  return node;
+}
+
 export function createTrends(load) {
-  const known = new Map();
   return function show(id, fuel, time) {
-    const node = el('span', { class: 'trend', 'aria-hidden': 'true' });
-    const fill = (history) => { if (history?.sections.length) node.replaceChildren(...draw(history)); };
-    const key = `${id} ${fuel}`;
-    const entry = known.get(key) ?? {};
-    known.set(key, entry);
-    fill(entry.history);
-    if (entry.time !== time) {
-      entry.time = time;
-      // Ohne Verlauf bleibt der Platz leer.
-      entry.request = load({ id, fuel, range: 'day' }).then((history) => (entry.history = history), () => null);
-    }
-    entry.request.then(fill);
+    const node = trendLine();
+    load({ id, fuel, range: 'day' }, time).then((history) => {
+      if (history.sections.length) node.append(...draw(history));
+    }).catch(() => {}); // Ohne Verlauf bleibt der Platz leer.
     return node;
   };
 }

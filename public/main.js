@@ -1,8 +1,10 @@
+import { advice } from './advice.js';
 import { createChart } from './chart.js';
 import { $, el, icon } from './dom.js';
+import { createHistoryLoader } from './history.js';
 import { createHours, hoursContent } from './hours.js';
 import { createMap } from './map.js';
-import { currentPosition } from './position.js';
+import { currentPosition, HERE, LAST_SEEN, restoreLocation } from './position.js';
 import { asOf, comparePrices, countryOf, distanceKm, FUELS, FUELS_BY_COUNTRY, MAX_PLACES, REACH, sortStations, supports, tidy } from './stations.js';
 import { pullToClose, pullToRefresh } from './touch.js';
 import { createTrends } from './trend.js';
@@ -12,14 +14,9 @@ import { bestStation, details, notice, placeItem, placeTile, row } from './views
 
 const MINUTE = 60_000;
 const MAX_AGE = 5 * MINUTE;
-// Wer nach so langer Pause zurückkommt, fängt wieder am eigenen Standort an.
-const NEW_VISIT = 30 * MINUTE;
 const MAX_FAVORITES = 50;
 const RADII = [2, 5, 10, 15, 25];
 const SAME_PLACE = 0.2; // Kilometer, der eigene Standort schwankt.
-// So heißen Orte, die nicht aus der Suche kommen.
-const HERE = 'Mein Standort';
-const LAST_SEEN = 'Letzter Standort';
 const MAP_CENTER = 'Kartenausschnitt';
 // Ab dieser Breite steht die Karte neben der Liste, siehe style.css.
 const wide = matchMedia('(min-width: 921px)');
@@ -39,13 +36,14 @@ function save(key, value) {
   }
 }
 
+const previous = load('settings', {});
 const settings = {
   fuel: 'e5',
   radius: 10,
   sort: 'price',
   range: 'day',
-  place: { name: 'Nürnberg', lat: 49.4521, lng: 11.0767 },
-  ...load('settings', {}),
+  ...previous,
+  ...restoreLocation(previous),
 };
 // Die bevorzugte Benzinsorte bleibt beim Grenzübertritt je Land erhalten.
 settings.atFuel ??= settings.fuel === 'diesel' ? 'diesel' : 'super95';
@@ -64,8 +62,7 @@ let error = null;
 let requestId = 0;
 // Zählt die Ortswechsel mit. So gilt ein Standort nicht mehr, wenn inzwischen ein Ort gewählt ist.
 let placeId = 0;
-// Am Anfang fehlt der Standort noch, dann gibt es nichts zu zeigen.
-let waiting = true;
+let waiting = settings.followLocation;
 // Die Tankstelle auf der Karte, 'auto' steht für die günstigste.
 let selected = 'auto';
 // Die Tankstelle im Fenster, nur auf dem Handy
@@ -73,7 +70,6 @@ let opened = null;
 
 const source = () => (view === 'favorites' ? 'favorites' : 'list');
 const isFavorite = (s) => favorites.some((f) => f.id === s.id);
-const isHere = () => [HERE, LAST_SEEN].includes(settings.place.name);
 const isDialogOpen = () => Boolean(document.querySelector('dialog[open]'));
 // Solange der Standort fehlt, steht noch kein Ort fest.
 const savedPlace = () => (waiting ? undefined : savedPlaces.find((place) => distanceKm(place, settings.place) < SAME_PLACE));
@@ -131,7 +127,8 @@ function renderFilters() {
 
 function renderHead(result) {
   const saved = savedPlace();
-  const name = waiting ? HERE : (saved ?? settings.place).name;
+  const place = settings.followLocation ? settings.place : saved ?? settings.place;
+  const name = waiting ? HERE : place.name;
   $('title').replaceChildren(
     view === 'favorites'
       ? 'Favoriten'
@@ -216,6 +213,8 @@ function render() {
   $('hero').classList.toggle('waiting', waiting && view !== 'favorites');
   $('hero-title').textContent = title;
   $('hero-body').replaceChildren(...content);
+  const tip = best && advice(best, fuel, loadHistory, true);
+  $('hero-advice').replaceChildren(...(tip ? [tip] : []));
 
   $('others').hidden = !others.length;
   $('others-title').textContent = best ? `${others.length} weitere` : 'Alle Tankstellen';
@@ -252,6 +251,7 @@ function stationDetails(s, onClose) {
   const grade = supports(s, fuel) ? fuel : s.country === 'AT' ? 'super95' : settings.fuel;
   return details(s, {
     fuel: grade,
+    tip: advice(s, grade, loadHistory),
     favorite: isFavorite(s),
     hours: s.country === 'AT' ? el('div', { class: 'hours-body' }, hoursContent(s.hours)) : hours(s.id),
     chart: !s.osm && chart.show(s.id, grade, s.updated ?? s.time),
@@ -332,7 +332,7 @@ function toast(text) {
   toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 7000);
 }
 
-const loadHistory = (params) => api('history', params);
+const loadHistory = createHistoryLoader((params) => api('history', params));
 const chart = createChart({
   load: loadHistory,
   range: settings.range,
@@ -577,22 +577,23 @@ function searchAgain() {
   refresh();
 }
 
-function changePlace(place) {
+function changePlace(place, followLocation = false) {
   stopLocating();
   country = '';
   chosenFuel = null;
   settings.place = place;
+  settings.followLocation = followLocation;
   searchAgain();
 }
 
 // Einen gewählten Ort zeigt die Liste, auch von den Favoriten aus.
-function setPlace(place) {
+function setPlace(place, followLocation = false) {
   if (view === 'favorites') {
     scroll.favorites = scrollY;
     view = 'list';
   }
   $('place-dialog').close();
-  changePlace(place);
+  changePlace(place, followLocation);
 }
 
 function setRadius(radius) {
@@ -647,16 +648,16 @@ async function follow(asked) {
     if ($('place-dialog').open) $('search-message').textContent = here.message;
     else toast(here.message);
   } else if (asked) {
-    setPlace({ name: HERE, ...here });
+    setPlace({ name: HERE, ...here }, true);
   } else if (waiting || settings.place.name !== HERE || distanceKm(here, settings.place) > SAME_PLACE) {
-    changePlace({ name: HERE, ...here });
+    changePlace({ name: HERE, ...here }, true);
   } else {
     refresh();
   }
 }
 
 // Am eigenen Standort gehört zum Aktualisieren auch, wo der inzwischen ist.
-const refreshHere = () => (isHere() ? follow() : refresh());
+const refreshHere = () => (settings.followLocation ? follow() : refresh());
 
 async function searchPlace(event) {
   event.preventDefault();
@@ -720,20 +721,23 @@ $('station-dialog').addEventListener('close', () => { opened = null; });
 pullToClose($('station-dialog'));
 pullToRefresh(refreshHere);
 
-let hiddenSince = 0;
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    hiddenSince = Date.now();
-    return;
+// Auch auf einer lange geöffneten Seite keine veralteten Tanktipps stehen lassen.
+function removeExpiredAdvice() {
+  for (const tip of document.querySelectorAll('.advice')) {
+    if (Date.now() >= Number(tip.dataset.until)) tip.remove();
   }
+}
+setInterval(removeExpiredAdvice, MINUTE);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  removeExpiredAdvice();
   const result = data[source()];
   if (Date.now() - (result?.time ?? 0) <= MAX_AGE) {
     if (result?.coverage?.more && !result.extending) refresh();
     return;
   }
-  // Einen selbst gewählten Ort verdrängt der Standort erst nach einer längeren Pause.
-  const isNewVisit = Date.now() - hiddenSince > NEW_VISIT;
-  if (!isDialogOpen() && (waiting || isNewVisit || isHere())) follow();
+  if (!isDialogOpen() && settings.followLocation) follow();
   else refresh();
 });
 window.addEventListener('online', () => { if (error) refresh(); });
@@ -746,5 +750,5 @@ wide.addEventListener('change', () => {
 $('show-info').addEventListener('click', () => $('info-dialog').showModal());
 $('version').textContent = `Version ${version}`;
 render();
-follow();
+refreshHere();
 keepCopy();

@@ -43,6 +43,18 @@ Tankstellen mit Preisdaten zeigen ihren Preisverlauf für Tag, Woche, Monat und 
 
 Mit Docker liegen die Preise im Volume `preise`. Es entsteht beim ersten Start von selbst und bleibt beim Aktualisieren erhalten, `docker compose down -v` würde es löschen. Ohne Docker liegen sie im Ordner `data`.
 
+## Tanktipp für Deutschland
+
+Steht eine deutsche Tankstelle oben in der Übersicht oder bei den Favoriten, siehst du den Tanktipp direkt unter dem Preis. Auch in den Stationsdetails findest du ihn. Klapp die Empfehlung auf, um die Veränderung seit der letzten Stunde und den Durchschnittspreis dieser Station zu sehen. Die Sprechblase am Specht vergleicht die aktuellen Preise der geöffneten Tankstellen in der Liste.
+
+Für die Empfehlung zählt der bisherige Verlauf derselben Sorte an dieser Station. Jede aufgezeichnete Minute hat das gleiche Gewicht. Sind mindestens 18 der letzten 24 Stunden erfasst, gilt der Schnitt dieser Aufzeichnungen. Sonst zählen die letzten zwei Stunden. Diese beiden Stunden müssen in jedem Fall lückenlos vorliegen.
+
+- **Jetzt tanken** erscheint ab 2 ct/l unter dem Schnitt. Steigt der Preis gegenüber vor einer Stunde um mindestens 1 ct/l, genügt schon 1 ct/l unter dem Schnitt.
+- **Eher abwarten** erscheint ab 2 ct/l über dem Schnitt. Fällt der Preis gegenüber vor einer Stunde um mindestens 1 ct/l, genügt schon 1 ct/l über dem Schnitt.
+- **Bei Bedarf tanken** erscheint in allen anderen Fällen mit ausreichenden Daten.
+
+Die nächste Preisänderung lässt sich damit nicht vorhersagen. Es gibt keine feste Uhrzeit. Der Tipp entfällt bei geschlossenen Stationen, fehlenden oder veralteten Preisen und wenn der aktuelle Preis vom letzten Eintrag im Verlauf abweicht. Nach zehn Minuten läuft er ab. Für Österreich liefert E-Control nur eine Auswahl an Preisen, daher gibt es dort keinen Tanktipp.
+
 ## Mit Docker hinter Caddy
 
 Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf einem anderen Rechner oder in einem anderen Container leitet an sie weiter.
@@ -91,8 +103,8 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 
 ## Gut zu wissen
 
-- Die App sucht beim Öffnen immer am aktuellen Standort. Ohne ihn zeigt sie den Ort vom letzten Mal, denn Browser geben den Standort nur über HTTPS oder auf localhost frei und nur mit Erlaubnis.
-- Einen anderen Ort wählt ein Tipp auf den Ortsnamen. Er bleibt, bis die App neu startet oder eine halbe Stunde nicht zu sehen war. Wer die Karte verschiebt, kann dort mit „Hier suchen“ weitersuchen.
+- Schluckspecht merkt sich die letzte Ortswahl in diesem Browser, auch nach einem Neustart oder einer längeren Pause. Das gilt für Suchtreffer, gemerkte Orte und „Hier suchen“ auf der Karte. Ein Tipp auf den Ortsnamen öffnet die Auswahl.
+- Beim ersten Besuch und nach der Wahl von „Mein Standort“ fragt die App beim Öffnen die aktuelle Position ab. Dafür braucht der Browser deine Erlaubnis und HTTPS oder localhost. Falls die Ortung scheitert, zeigt die App den letzten Standort oder beim ersten Start Nürnberg. Beim erneuten Öffnen versucht sie die Ortung wieder.
 - Der Umkreis steht neben der Sorte. Jeder gemerkte Ort hat seinen eigenen, überall sonst gilt der zuletzt gewählte. Bei den Favoriten steht zu jedem Ort der günstigste Preis in seinem Umkreis.
 - „Stand 14:32 Uhr“ gibt die Abrufzeit der Preise an. Bei mehreren Quellen steht oben der älteste Abruf, in den Details der jeweilige Stand.
 - Der Punkt am Tankstellenlogo zeigt den gemeldeten Öffnungsstatus. Grün bedeutet geöffnet, Rot bedeutet geschlossen. Bei geschlossenen Stationen steht zusätzlich „Geschlossen“ unter dem Preis. Ein graues Fragezeichen bedeutet, dass die Angabe fehlt.
