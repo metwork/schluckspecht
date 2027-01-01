@@ -12,6 +12,7 @@ import { extremes, RANGES, sections, timeFrame } from './public/history.js';
 import { APP_PAGE } from './public/routes.js';
 import { comparePrices, distanceKm, FUELS, REACH } from './public/stations.js';
 import { version } from './public/version.js';
+import { coordinates, createRouter, readTable } from './routing.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
 const TANKERKOENIG = 'https://creativecommons.tankerkoenig.de/json';
@@ -72,7 +73,7 @@ function numberParam(params, name, min, max) {
 const price = (value) => (typeof value === 'number' && value > 0 ? value : null);
 const prices = (source) => ({ e5: price(source.e5), e10: price(source.e10), diesel: price(source.diesel) });
 
-export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now, recorder, sites = async () => [] } = {}) {
+export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.now, recorder, sites = async () => [], router, contact } = {}) {
   const priceCache = createCache({ ttl: 5 * MINUTE, now });
   const placeCache = createCache({ ttl: DAY, now });
   const hoursCache = createCache({ ttl: DAY, now });
@@ -82,13 +83,13 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   );
 
   async function getJson(url, service, allowed) {
-    if (!allowed()) {
+    if (allowed && !allowed()) {
       throw new HttpError(503, 'Gerade kommen zu viele Abfragen. Versuch es in ein paar Minuten noch einmal.');
     }
     let response;
     try {
       response = await fetch(url, {
-        headers: { Accept: 'application/json', 'User-Agent': `schluckspecht/${version} (private use)` },
+        headers: { Accept: 'application/json', 'User-Agent': `schluckspecht/${version} (private use; https://github.com/metwork/schluckspecht)` },
         signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {
@@ -105,6 +106,36 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
       throw new HttpError(502, `${service} hat nicht wie erwartet geantwortet.`);
     }
     return data;
+  }
+
+  const routeTable = createRouter({
+    base: router, now,
+    busy: () => new HttpError(429, 'Zu viele Streckenabfragen. Bitte in einer Minute erneut versuchen.'),
+    async request(url, count) {
+      const table = await getJson(url, 'Der Routendienst');
+      const trips = readTable(table, count);
+      if (!trips || !trips.some(Boolean)) throw new HttpError(502, 'Keine passende Fahrstrecke gefunden.');
+      return trips;
+    },
+  });
+
+  async function distances(params, req) {
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new HttpError(415, 'JSON erwartet.');
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 2048) throw new HttpError(413, 'Zu viele Ziele.');
+    }
+    let key;
+    try {
+      key = coordinates(JSON.parse(body));
+    } catch {
+      throw new HttpError(400, 'Ungültige Streckenabfrage.');
+    }
+    const { value, stale } = await routeTable(key);
+    if (stale) throw new HttpError(503, 'Die Fahrstrecken sind gerade nicht verfügbar.');
+    return { trips: value };
   }
 
   async function tankerkoenig(endpoint, params, allowed = priceLimit) {
@@ -326,6 +357,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     'GET /api/history': history,
     'GET /api/hours': hours,
     'GET /api/places': places,
+    'POST /api/distances': distances,
     'POST /api/watch': watch,
     'DELETE /api/watch': unwatch,
   };
@@ -354,7 +386,10 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     const content = await readFile(file).catch(() => {
       throw new HttpError(404, 'Nicht gefunden.');
     });
-    const body = pathname === COPY_SCRIPT ? copyHead + content : content;
+    let body = pathname === COPY_SCRIPT ? copyHead + content : content;
+    if (type === TYPES['.html'] && contact && /^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(contact)) {
+      body = content.toString().replace('<!-- operator -->', `<dt>Kontakt</dt><dd><a href="mailto:${contact}">${contact}</a></dd>`);
+    }
     send(req, res, 200, { 'Content-Type': type, 'Cache-Control': 'no-cache' }, body);
   }
 
@@ -369,7 +404,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
         throw new HttpError(400, 'Ungültige Adresse.');
       }
       const route = `${req.method} ${pathname}`;
-      if (Object.hasOwn(routes, route)) sendJson(req, res, 200, await routes[route](url.searchParams));
+      if (Object.hasOwn(routes, route)) sendJson(req, res, 200, await routes[route](url.searchParams, req));
       else if (req.method === 'GET') await sendFile(req, res, pathname);
       else throw new HttpError(405, 'Das ist hier nicht möglich.');
     } catch (error) {

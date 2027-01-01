@@ -55,11 +55,29 @@ Für die Empfehlung zählt der bisherige Verlauf derselben Sorte an dieser Stati
 
 Die nächste Preisänderung lässt sich damit nicht vorhersagen. Es gibt keine feste Uhrzeit. Der Tipp entfällt bei geschlossenen Stationen, fehlenden oder veralteten Preisen und wenn der aktuelle Preis vom letzten Eintrag im Verlauf abweicht. Nach zehn Minuten läuft er ab. Für Österreich liefert E-Control nur eine Auswahl an Preisen, daher gibt es dort keinen Tanktipp.
 
+## Clever tanken
+
+Über „Lohnt sich der Umweg?“ in der Übersicht öffnest du den Vergleich unter `/compare`. Die erste Station hat den günstigsten Literpreis. Als zweite Station nimmt Schluckspecht die nach Luftlinie nächste mit Preis oder, wenn das dieselbe ist, die mit dem zweitgünstigsten Literpreis. Über die beiden Namen in der Tabelle kannst du jedes andere Paar auswählen. Ein Tipp auf eine Zeile in der Liste wechselt die zweite Station.
+
+Der Vergleich berücksichtigt geöffnete Stationen mit aktuellem Preis für die gewählte Sorte. In Österreich fehlen je nach Abfrage Preise. Bei Diesel lassen sich auch Stationen beiderseits der Grenze vergleichen. Der Suchort ist der Ausgangspunkt für die Fahrt. Bei einem Ort oder einer Postleitzahl entspricht er dem Suchtreffer. Für die Fahrt von deiner aktuellen Position wählst du „Mein Standort“.
+
+Voreingestellt sind 40 Liter und 6,5 l/100 km. Tankmenge, Verbrauch und Sortierung merkt sich der Browser auf diesem Gerät. In „So rechnen wir“ kannst du die Fahrzeugwerte zurücksetzen. Der Rechner addiert zur Tankfüllung die Spritkosten einer eigenen Hin- und Rückfahrt. Für den verfahrenen Sprit gilt ein einheitlicher Literpreis von der nach Luftlinie nächsten geöffneten Station mit Preis. Tankfüllung und Fahrtkosten werden einzeln auf Cent gerundet. Die Schwelle gilt für ganze Liter. Zeit, Maut und Verschleiß bleiben unberücksichtigt.
+
+### Fahrstrecken und Datenschutz
+
+Die Übersicht zeigt die Preise sofort und fragt die zwei Strecken für den Hinweis im Hintergrund ab. „Clever tanken“ bündelt zuerst bis zu zehn günstige und nahe Ziele. Weitere Strecken erhältst du durch Auswahl oder über „Weitere Strecken berechnen“. Die Sortierung nach Gesamtpreis bezieht sich auf die bereits berechneten Fahrten. Ohne vollständigen Hin- und Rückweg bleibt die Summe offen. Luftlinien sind gekennzeichnet und gehen nie als Straßenkilometer in die Kosten ein.
+
+Der Server übergibt den auf drei Nachkommastellen gerundeten Suchpunkt und die Stationskoordinaten an einen OSRM-Routendienst. Dieser berechnet beide Richtungen getrennt. Es handelt sich um geplante Straßenrouten ohne Live-Verkehr. Der Server hält die Strecken für 24 Stunden im Arbeitsspeicher. Tankmenge und Verbrauch bleiben auf dem Gerät.
+
+- Standardmäßig ist für den privaten Einsatz [routing.openstreetmap.de](https://routing.openstreetmap.de/about.html) von FOSSGIS eingestellt. Der Dienst protokolliert die Abfragen und garantiert keine Verfügbarkeit. Die [Nutzungsbedingungen](https://www.fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen/) verlangen eine erreichbare Kontaktadresse des Betreibers. Trage dafür in der `.env` bei `ROUTING_CONTACT` eine zur Veröffentlichung bestimmte E-Mail-Adresse ein. Die App zeigt sie unter „Hinweise“ an.
+- Alternativ kannst du mit `OSRM_URL` deinen eigenen OSRM-Server für Autos angeben, beispielsweise `http://osrm:5000`. Benötigt wird die Table-API mit `annotations=distance`. Für den Standarddienst ist kein API-Schlüssel erforderlich.
+- Die Instanz begrenzt neue Streckenabfragen auf eine pro Sekunde, zehn pro Minute und 1.000 in 24 Stunden. Gleiche Anfragen teilen sich das Ergebnis. Nach Änderungen an der Konfiguration den Server neu starten.
+
 ## Mit Docker hinter Caddy
 
 Für den Zugriff von unterwegs läuft die App als Container, und ein Caddy auf einem anderen Rechner oder in einem anderen Container leitet an sie weiter.
 
-1. `.env.example` nach `.env` kopieren und den API-Schlüssel eintragen. Ist Port 3000 schon belegt, auch `PORT` ändern.
+1. `.env.example` nach `.env` kopieren und den API-Schlüssel eintragen. Für den Routendienst `ROUTING_CONTACT` oder einen eigenen Server unter `OSRM_URL` konfigurieren. Ist Port 3000 schon belegt, auch `PORT` ändern.
 2. Container starten:
 
    ```bash
@@ -103,7 +121,7 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 
 ## Links im Browser
 
-Die Übersicht liegt unter `/`, die Karte unter `/map` und die Favoriten unter `/favorites`. Die Ortssuche öffnet sich unter `/search`, die Quellenhinweise unter `/info`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
+Die Übersicht liegt unter `/`, die Karte unter `/map`, „Clever tanken“ unter `/compare` und die Favoriten unter `/favorites`. Die Ortssuche öffnet sich unter `/search`, die Quellenhinweise unter `/info`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
 
 Über „Details“ oder eine Tankstellenzeile kannst du den Link zu einer Station kopieren und in einem neuen Tab öffnen. Die Adresse `/station/<ID>` enthält zusätzlich die gerundeten Koordinaten der Tankstelle. So kann Schluckspecht sie auch außerhalb des aktuellen Umkreises finden. Der zuletzt gewählte Suchort bleibt erhalten. GPS-Position, Suchbegriffe und persönliche Favoriten bleiben aus der Adresse heraus. Ein geteilter Favoritenlink öffnet die Favoriten des jeweiligen Browsers.
 

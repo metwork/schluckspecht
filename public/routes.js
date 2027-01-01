@@ -1,6 +1,6 @@
 // The server and service worker serve the app shell at these paths.
-export const APP_PAGE = /^\/(?:map|favorites|search|info|station\/[\w-]{1,40})?$/;
-export const views = { list: '/', map: '/map', favorites: '/favorites' };
+export const APP_PAGE = /^\/(?:map|compare|favorites|search|info|station\/[\w-]{1,40})?$/;
+export const views = { list: '/', map: '/map', compare: '/compare', favorites: '/favorites' };
 
 export function stationLink(station, preview = false) {
   // Include only public station data. Keep the search point and device location private.
@@ -26,6 +26,7 @@ export function readRoute({ pathname, searchParams }, parent) {
   const view = Object.hasOwn(views, parent) ? parent : 'list';
   if (pathname === '/search') return { view, panel: 'search' };
   if (pathname === '/info') return { view, panel: 'info' };
+  if (pathname === '/compare') return { view: 'compare' };
   if (pathname === '/favorites') return { view: 'favorites' };
   const map = pathname === '/map';
   const id = map ? searchParams.get('station') : pathname.match(/^\/station\/([\w-]{1,40})$/)?.[1];

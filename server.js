@@ -22,7 +22,10 @@ function openRecorder() {
 }
 
 // Austria supplies live prices even without a German API key.
-createApp({ apiKey, recorder: openRecorder(), sites: createSites(dataDir) }).listen(port, host, () => {
+createApp({
+  apiKey, recorder: openRecorder(), sites: createSites(dataDir),
+  router: process.env.OSRM_URL?.trim() || undefined, contact: process.env.ROUTING_CONTACT?.trim(),
+}).listen(port, host, () => {
   console.log(`Schluckspecht läuft auf http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   if (!apiKey) console.log('Kein TANKERKOENIG_API_KEY gesetzt. In Deutschland laufen Beispieldaten, in Österreich echte Preise.');
 });

@@ -176,7 +176,7 @@ test('Dateien außerhalb von public sind nicht abrufbar', async (t) => {
 test('direkte Browseraufrufe der internen Links liefern die App und lassen andere Pfade unverändert', async (t) => {
   const get = await start(t);
   const home = (await get('/')).text;
-  for (const path of ['/map', '/favorites', '/search', '/info', '/station/at-75?lat=47.27&lng=11.39']) {
+  for (const path of ['/map', '/compare', '/favorites', '/search', '/info', '/station/at-75?lat=47.27&lng=11.39']) {
     const page = await get(path);
     assert.equal(page.status, 200);
     assert.equal(page.text, home);
@@ -194,7 +194,7 @@ test('zur Kopie auf dem Gerät gehören alle Dateien der App', async (t) => {
   assert.equal(JSON.parse(name), version);
   const files = JSON.parse(list);
   for (const file of [
-    '/', '/main.js', '/routes.js', '/style.css', '/vendor/leaflet.js', '/brand-names.js',
+    '/', '/main.js', '/routes.js', '/compare.js', '/trip.js', '/compare.css', '/style.css', '/vendor/leaflet.js', '/brand-names.js',
     '/brands/aral.png', '/brands/supol.png', '/logos.html',
   ]) assert.ok(files.includes(file), file);
   // The browser manages its own copy of the service worker.

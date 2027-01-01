@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     environment:
       TANKERKOENIG_API_KEY: "${TANKERKOENIG_API_KEY:-}"
+      OSRM_URL: "${OSRM_URL:-}"
+      ROUTING_CONTACT: "${ROUTING_CONTACT:-}"
     ports:
       - "${PORT:-3000}:3000"
     volumes:

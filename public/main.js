@@ -1,5 +1,6 @@
 import { advice } from './advice.js';
 import { createChart } from './chart.js';
+import { createComparison } from './compare.js';
 import { $, el, icon } from './dom.js';
 import { createHistoryLoader } from './history.js';
 import { createHours, hoursContent } from './hours.js';
@@ -20,7 +21,7 @@ const RADII = [2, 5, 10, 15, 25];
 const SAME_PLACE = 0.2; // Kilometers of tolerance for GPS drift.
 const MAP_CENTER = 'Kartenausschnitt';
 const TITLES = {
-  list: 'Übersicht', map: 'Karte', favorites: 'Favoriten',
+  list: 'Übersicht', map: 'Karte', compare: 'Clever tanken', favorites: 'Favoriten',
   search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte',
 };
 // The map sits next to the list above this breakpoint. See style.css.
@@ -55,6 +56,7 @@ settings.atFuel ??= settings.fuel === 'diesel' ? 'diesel' : 'super95';
 let fuel = settings.fuel;
 let country = '';
 let chosenFuel = null;
+let listFilters;
 let favorites = load('favorites', []);
 // Older saved places inherit the previous global search radius.
 let savedPlaces = load('places', []).map((place) => ({ radius: settings.radius, ...place }));
@@ -63,7 +65,7 @@ save('places', savedPlaces);
 let route = readRoute(new URL(location.href), history.state?.view);
 let view = visibleView();
 const data = { list: null, favorites: null };
-const scroll = { list: 0, favorites: 0 };
+const scroll = { list: 0, favorites: 0, compare: 0 };
 let error = null;
 let requestId = 0;
 // Count location changes so a late GPS response cannot override a newer selection.
@@ -214,19 +216,26 @@ function render() {
   renderHead(isEmpty ? null : data[source()]);
   renderPlaces();
 
-  const [title, content] = heroContent(all, compared);
-  $('hero').classList.toggle('notice', !best);
+  comparison.show({ view, all, best, fuel, place: settings.place, extending: data.list?.extending });
+  const calculating = view === 'compare';
+  $('hero').hidden = calculating && !$('comparison').hidden;
+  $('others').hidden = calculating || !others.length;
+  $('tip').hidden = view !== 'favorites' || !favorites.length || savedPlaces.length > 0;
+  if ($('hero').hidden) return;
+  const [title, content] = calculating && best
+    ? ['Kein aktueller Preis', notice('Für den Vergleich fehlen aktuelle Preise oder Standorte.', 'Erneut versuchen', refresh)]
+    : heroContent(all, compared);
+  $('hero').classList.toggle('notice', calculating || !best);
   $('hero').classList.toggle('waiting', waiting && view !== 'favorites');
   $('hero-title').textContent = title;
   $('hero-body').replaceChildren(...content);
-  const tip = best && advice(best, fuel, loadHistory, true);
+  const tip = !calculating && best && advice(best, fuel, loadHistory, true);
   $('hero-advice').replaceChildren(...(tip ? [tip] : []));
 
-  $('others').hidden = !others.length;
+  if (calculating) return;
   $('others-title').textContent = best ? `${others.length} weitere` : 'Alle Tankstellen';
   $('sort').hidden = others.length < 2;
   $('stations').replaceChildren(...others.map((s) => el('li', {}, stationRow(s, compared))));
-  $('tip').hidden = view !== 'favorites' || !favorites.length || savedPlaces.length > 0;
 
   // The map needs a location before it can be centered.
   if (!waiting || view === 'favorites') {
@@ -320,7 +329,13 @@ function showRoute() {
   view = visibleView();
   if (before !== view) {
     if (before !== 'map') scroll[before] = scrollY;
-    if (view === 'favorites' || before === 'favorites') { country = ''; chosenFuel = null; }
+    if (view === 'favorites') {
+      listFilters = { country, chosenFuel };
+      country = '';
+      chosenFuel = null;
+    } else if (before === 'favorites' && listFilters) {
+      ({ country, chosenFuel } = listFilters);
+    }
     error = null;
   }
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
@@ -432,6 +447,11 @@ const chart = createChart({
 });
 const trend = createTrends(loadHistory);
 const hours = createHours((params) => api('hours', params));
+const comparison = createComparison({
+  settings,
+  store: () => save('settings', settings),
+  load: (body) => api('distances', {}, 'POST', body),
+});
 
 const map = createMap($('map'), {
   onSelect(id) {
@@ -445,10 +465,14 @@ const map = createMap($('map'), {
 });
 
 // ---------- Data ----------
-async function api(path, params, method = 'GET') {
+async function api(path, params, method = 'GET', bodyData) {
   let response;
   try {
-    response = await fetch(`/api/${path}?${new URLSearchParams(params)}`, { method });
+    const query = new URLSearchParams(params);
+    response = await fetch(`/api/${path}${query.size ? '?' + query : ''}`, {
+      method,
+      ...(bodyData && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyData) }),
+    });
   } catch {
     throw new Error('Keine Verbindung. Prüfe dein Internet und versuch es noch einmal.');
   }
@@ -674,13 +698,15 @@ function searchAgain() {
   data.list = null;
   error = null;
   scroll.list = 0;
-  if (view === 'list') scrollTo(0, 0);
+  scroll.compare = 0;
+  if (view === 'list' || view === 'compare') scrollTo(0, 0);
   render();
   refresh();
 }
 
 function changePlace(place, followLocation = false) {
   stopLocating();
+  listFilters = null;
   country = '';
   chosenFuel = null;
   settings.place = place;
@@ -780,6 +806,7 @@ async function searchPlace(event) {
 for (const [name, change] of [
   ['fuel', (value) => {
     chosenFuel = value;
+    if (view === 'favorites' && listFilters) listFilters.chosenFuel = value;
     if (value !== 'super95') settings.fuel = value;
     if (value === 'super95' || value === 'diesel') settings.atFuel = value;
     clearSelection();
@@ -802,6 +829,10 @@ document.addEventListener('click', (event) => {
   // Leave new tabs, the context menu and copying links to the browser.
   if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  if (link.id === 'compare-link') {
+    comparison.resetPair();
+    scroll.compare = 0;
+  }
   navigate(link.href);
 });
 $('refresh').addEventListener('click', refreshHere);

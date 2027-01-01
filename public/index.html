@@ -15,6 +15,7 @@
   <link rel="apple-touch-icon" href="/icon-180.png">
   <link rel="stylesheet" href="/vendor/leaflet.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/compare.css">
 </head>
 <body data-view="list">
   <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -28,6 +29,7 @@
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.25"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><path d="M20.500 3.500 3.500 10.500l7 3 3 7z"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM9.5 20h5M11 23h2M12 17v-6l-2-2m2 2 2-2"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21c-4.500-4.800-7-8.200-7-11.500a7 7 0 0 1 14 0c0 3.300-2.500 6.700-7 11.500zM14.500 9.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 1 1 5 0"/></symbol>
   </svg>
 
@@ -37,6 +39,7 @@
       <nav aria-label="Ansicht">
         <a href="/" data-view="list" data-route><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Übersicht</a>
         <a href="/map" data-view="map" data-route><svg class="icon" aria-hidden="true"><use href="#i-map"/></svg>Karte</a>
+        <a href="/compare" data-view="compare" data-route><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg>Clever tanken</a>
         <a href="/favorites" data-view="favorites" data-route><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg>Favoriten</a>
       </nav>
       <div class="tools">
@@ -96,6 +99,66 @@
           <div id="hero-body"></div>
         </div>
         <div id="hero-advice" aria-live="polite"></div>
+        <a id="compare-link" href="/compare" data-route hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg>
+          <span><strong>Lohnt sich der Umweg?</strong><small id="compare-hint"></small></span>
+          <span class="compare-action">Vergleichen <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>
+        </a>
+      </section>
+
+      <section id="comparison" aria-labelledby="compare-title" hidden>
+        <div class="trip-left">
+          <div class="card trip-card">
+            <div class="trip-hero">
+              <svg class="bird" viewBox="100 40 412 472" preserveAspectRatio="xMaxYMax meet" aria-hidden="true"><use href="/icon.svg#bird"/></svg>
+              <h2 id="compare-title">Lohnt sich der Umweg?</h2>
+              <div id="trip-result" aria-live="polite" aria-atomic="true"></div>
+            </div>
+            <div class="trip-body">
+              <div class="trip-controls">
+                <label for="liters">Wie viel tankst du?</label>
+                <output for="liters" id="amount"></output>
+              </div>
+              <input type="range" min="10" max="80" step="1" id="liters" aria-describedby="threshold">
+              <div id="quantities" aria-label="Tankmenge in Litern" role="group"></div>
+              <div class="trip-controls">
+                <label for="consumption">Verbrauch</label>
+                <span class="consumption"><input id="consumption" type="text" inputmode="decimal" maxlength="4" required aria-label="Verbrauch in Litern pro 100 Kilometer" aria-describedby="trip-invalid"> l/100 km</span>
+              </div>
+              <p id="trip-invalid" hidden>Gib 1 bis 40 l/100 km mit höchstens einer Nachkommastelle ein.</p>
+              <p id="threshold"></p>
+              <table class="trip-table" aria-label="Kosten der beiden Tankstellen">
+                <thead><tr><th>Tankstelle</th><th id="choice-a"></th><th id="choice-b"></th></tr></thead>
+                <tbody id="trip-bills"></tbody>
+              </table>
+              <div id="trip-error" role="status" hidden></div>
+            </div>
+            <details class="trip-math">
+              <summary>So rechnen wir <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <p id="trip-formula"></p>
+              <button type="button" class="ghost" id="trip-reset">Rechner zurücksetzen</button>
+            </details>
+          </div>
+          <p class="trip-source">Fahrstrecken mit <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL) · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Kartenfehler melden</a></p>
+        </div>
+        <div class="card trip-list">
+          <div class="card-head">
+            <h2 id="trip-count"></h2>
+            <select id="trip-sort" aria-label="Tankstellen sortieren">
+              <option value="total">Gesamtpreis</option>
+              <option value="price">Literpreis</option>
+              <option value="distance">Entfernung</option>
+            </select>
+          </div>
+          <p id="trip-note"></p>
+          <button type="button" id="trip-more" class="ghost" hidden>Weitere Strecken berechnen</button>
+          <div class="trip-line trip-head"><span>Tankstelle</span><span>€/l</span><span>Mit Fahrt</span></div>
+          <ol id="trip-rows"></ol>
+          <details id="trip-excluded" hidden>
+            <summary></summary>
+            <ul></ul>
+          </details>
+        </div>
       </section>
 
       <section id="others" class="card" aria-labelledby="others-title">
@@ -143,6 +206,9 @@
       <dd><a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control Spritpreisrechner</a></dd>
       <dt>Karte und Standorte</dt>
       <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · ODbL</dd>
+      <dt>Fahrstrecken bei „Clever tanken“</dt>
+      <dd>Der Server übermittelt den gerundeten Startpunkt und die Stationskoordinaten an den Routendienst. Standardmäßig ist das <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM von FOSSGIS</a>. Der Dienst protokolliert Abfragen. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Kartenfehler melden</a></dd>
+      <!-- operator -->
       <dt>Tankstellenlogos</dt>
       <dd><a href="/logos.html" target="_blank" rel="noopener">Bildquellen und Lizenzen</a></dd>
     </dl>
