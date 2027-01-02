@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BATCH_SIZE, candidates, cost, DEFAULT_TRIP, nextBatch, rankTrips, tripSettings, volumeLeaders } from '../public/trip.js';
+import { BATCH_SIZE, candidates, cost, DEFAULT_TRIP, nextBatch, rankTrips, tripSettings, visibleBands, volumeLeaders } from '../public/trip.js';
 
 const avia = { id: 'a', isOpen: true, e10: 1.779, diesel: 1.659, lat: 49, lng: 11, distance: 3.9 };
 const jet = { ...avia, id: 'b', e10: 1.799, distance: 1.5 };
@@ -75,36 +75,68 @@ test('eine dritte Station kann gewinnen oder als kürzere Alternative bis 30 Cen
   assert.equal(make(44).alternative.station, runnerUp);
 });
 
-test('nur ein eindeutiger und bestätigter Sieger bei jeder Tankmenge erhält die Kurzfassung', () => {
+test('die Kurzfassung setzt dieselbe bestätigte Empfehlung bei jeder Tankmenge voraus', () => {
   const sameRoute = () => routes[1];
   const clear = rank(20, [avia, jet], sameRoute);
   assert.equal(volumeLeaders(clear).winner, avia);
   assert.equal(volumeLeaders(clear, true).winner, null);
   assert.equal(volumeLeaders(rank(20)).winner, null);
   const tie = rank(20, [avia, { ...jet, e10: avia.e10 }], sameRoute);
-  assert.equal(volumeLeaders(tie).winner, null);
+  assert.equal(volumeLeaders(tie).winner, tie.best.station);
   const missing = rank(20, [avia, jet], (s) => s === jet ? routes[1] : null);
   assert.equal(volumeLeaders(missing).winner, null);
   assert.equal(volumeLeaders(rank(20, [avia], () => null)).winner, null);
 });
 
-test('Tankmengen decken alle 51 Literwerte ab, inklusive des einzelnen Gleichstands', () => {
+test('bei gleichen Gesamtkosten gehören 15 und 25 Liter zur Station mit der kürzeren Fahrt', () => {
+  const shell = { ...jet, id: 'shell', e10: 1.999, meters: 714 };
+  const esso = { ...avia, id: 'esso', e10: 1.959, meters: 5000 };
+  const elan = { ...avia, id: 'elan', e10: 1.949, meters: 6790 };
+  const calculate = (liters) => rankTrips([elan, esso, shell], 'e10', { liters, consumption: 7 },
+    (s) => ({ out: s.meters, back: 0 }));
+  for (const [liters, station, alternative, total] of [[15, shell, esso, 3009], [25, esso, elan, 4968]]) {
+    const result = calculate(liters);
+    assert.equal(result.best.station, station);
+    assert.equal(result.best.total, total);
+    assert.equal(result.alternative.station, alternative);
+    assert.equal(result.alternative.total, total);
+  }
+  for (const liters of [10, 15, 20, 25, 60]) {
+    assert.deepEqual(volumeLeaders(calculate(liters)).bands, [
+      { start: 10, end: 15, station: shell, uncertain: false },
+      { start: 16, end: 25, station: esso, uncertain: false },
+      { start: 26, end: 60, station: elan, uncertain: false },
+    ]);
+  }
+});
+
+test('die Kurzansicht zeigt höchstens vier Bereiche und immer die gewählte Tankmenge', () => {
+  const bands = Array.from({ length: 7 }, (_, i) => ({ start: 10 + i * 7, end: i === 6 ? 60 : 16 + i * 7 }));
+  for (let liters = 10; liters <= 60; liters++) {
+    const visible = visibleBands(bands, liters);
+    assert.equal(visible.length, 4);
+    assert.ok(visible.some(({ start, end }) => start <= liters && liters <= end));
+  }
+  assert.deepEqual(visibleBands(bands.slice(0, 3), 15), bands.slice(0, 3));
+  assert.equal(bands.length, 7);
+});
+
+test('die Empfehlungen decken alle 51 Literwerte ab und stimmen mit der Rangliste überein', () => {
   const { bands, needed } = volumeLeaders(rank(30));
   assert.deepEqual(bands, [
-    { start: 10, end: 27, leaders: [jet], uncertain: false },
-    { start: 28, end: 28, leaders: [avia, jet], uncertain: false },
-    { start: 29, end: 60, leaders: [avia], uncertain: false },
+    { start: 10, end: 28, station: jet, uncertain: false },
+    { start: 29, end: 60, station: avia, uncertain: false },
   ]);
   assert.equal(needed.size, 0);
   const changing = [avia, jet, aral];
   const routeFor = (s) => s === aral ? { out: 5000, back: 0 } : routes[s === avia ? 0 : 1];
   const ranges = volumeLeaders(rank(40, changing, routeFor)).bands;
-  assert.ok(ranges.some((part) => part.leaders[0] === aral));
+  assert.ok(ranges.some((part) => part.station === aral));
   for (let liters = 10; liters <= 60; liters++) {
-    const { best, ranked } = rank(liters, changing, routeFor);
+    const { best } = rank(liters, changing, routeFor);
     const matches = ranges.filter((part) => part.start <= liters && part.end >= liters);
     assert.equal(matches.length, 1);
-    assert.deepEqual(new Set(matches[0].leaders), new Set(ranked.filter((row) => row.total === best.total).map((row) => row.station)));
+    assert.equal(matches[0].station, best.station);
   }
 });
 
@@ -114,7 +146,7 @@ test('fehlende Fahrstrecken erzeugen keinen Gesamtpreis und keine automatische W
   assert.equal(none.uncertain, true);
   assert.equal(none.unranked.length, 2);
   assert.deepEqual(nextBatch(none), []);
-  assert.deepEqual(volumeLeaders(none).bands, [{ start: 10, end: 60, leaders: [], uncertain: true }]);
+  assert.deepEqual(volumeLeaders(none).bands, [{ start: 10, end: 60, station: undefined, uncertain: true }]);
   assert.equal(rank(10, []).best, undefined);
   const partial = rank(40, [avia, jet], (s) => s === avia ? null : routes[1]);
   assert.equal(partial.best.station, jet);
@@ -132,7 +164,7 @@ test('nur ein strikt höherer Tankpreis schließt einen fehlenden Weg für Platz
   assert.equal(known.uncertain, false);
   assert.deepEqual(nextBatch(known), []);
   const { bands, needed } = volumeLeaders(known);
-  assert.deepEqual(bands.map((b) => [b.start, b.end, b.uncertain]), [[10, 45, true], [46, 60, false]]);
+  assert.deepEqual(bands, [{ start: 10, end: 60, station: avia, uncertain: true }]);
   assert.deepEqual(nextBatch(known, { needed }), [jet]);
   assert.deepEqual(nextBatch(known, { all: true }), [jet]);
   assert.deepEqual(nextBatch(known, { top: 6 }), [jet]);

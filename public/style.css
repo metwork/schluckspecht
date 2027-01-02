@@ -234,7 +234,7 @@ footer a:hover { color: var(--accent); text-decoration: underline; }
 .trend .area { stroke: none; fill: color-mix(in srgb, var(--accent) 13%, transparent); }
 .trend b { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
 
-/* Advice for the selected grade. The arrow expands the explanation. */
+/* Only station details have an expandable explanation. */
 .advice { --accent: var(--dim); font-size: 13px; }
 .advice:empty { display: none; }
 .advice[data-action="now"] { --accent: var(--cheap); }
@@ -247,22 +247,16 @@ footer a:hover { color: var(--accent); text-decoration: underline; }
 .advice .icon { width: 18px; height: 18px; flex: none; margin-left: auto; }
 .advice[open] .icon { transform: rotate(180deg); }
 .advice > div { padding: 0 12px 12px; }
-#hero-advice summary.bubble { gap: 5px; padding: 7px 10px 8px 11px; line-height: 1.32; }
-#hero-advice [data-action="now"] .bubble { --paper: #dbfaec; }
-#hero-advice [data-action="wait"] .bubble { --paper: #ffe2d6; }
-#hero-advice .bubble strong { color: inherit; letter-spacing: -.3px; }
+#hero-advice .bubble { padding: 9px 13px; }
+#hero-advice .bubble[data-action="now"] { --paper: #dbfaec; }
+#hero-advice .bubble[data-action="wait"] { --paper: #ffe2d6; }
+#hero-advice .bubble strong { color: inherit; font-size: 14px; letter-spacing: -.3px; }
 #hero-advice .bubble small { font-size: 12.5px; font-weight: 450; text-wrap: balance; }
-#hero-advice .bubble .icon { width: 15px; height: 15px; stroke-width: 2.4; }
-#hero-advice .advice > div { padding: 13px 20px 15px; background: #0002; color: #deeff2; border-top: 1px solid #ffffff26; }
-.advice-history { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 9px; }
-#hero-advice strong { font-size: 14px; }
-.advice-history strong { color: white; }
-.advice-history .trend { --accent: var(--sun); display: block; width: clamp(64px, 27%, 140px); flex: none; }
 @media (max-width: 400px) {
   #hero .hero-main { padding-inline: 15px; }
   #hero .price { font-size: clamp(42px, 13vw, 51px); margin-bottom: 18px; }
   #hero .bubble { right: 10px; max-width: calc(100% - 30vw - 37px); }
-  #hero-advice summary.bubble { padding: 7px 8px; gap: 3px; }
+  #hero-advice .bubble { padding: 7px 9px; }
   #hero-advice .bubble strong { font-size: 13px; }
   #hero-advice .bubble small { font-size: 12px; }
 }

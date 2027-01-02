@@ -45,7 +45,7 @@ Mit Docker liegen die Preise im Volume `preise`. Es entsteht beim ersten Start v
 
 ## Tanktipp für Deutschland
 
-Steht eine deutsche Tankstelle oben in der Übersicht oder bei den Favoriten, zeigt der Specht in seiner Sprechblase die Empfehlung und den Abstand zum bisherigen Durchschnittspreis dieser Station. Tippe auf die Sprechblase, um den Preisverlauf, den Durchschnitt und die Veränderung seit der letzten Stunde zu sehen. Bei einer Ersparnis siehst du dort auch den Vergleich mit den aktuell geöffneten Tankstellen der Liste, sofern der Listenschnitt verfügbar ist. Der Tanktipp bleibt auch in den Stationsdetails abrufbar.
+Steht eine deutsche Tankstelle oben in der Übersicht oder bei den Favoriten, zeigt der Specht in seiner Sprechblase die Empfehlung und den Abstand zum bisherigen Durchschnittspreis dieser Station. Die Sprechblase bleibt beim Antippen unverändert. Den Preisverlauf und die Erklärung zum Tipp findest du unter „Details“.
 
 Für die Empfehlung zählt der bisherige Verlauf derselben Sorte an dieser Station. Jede aufgezeichnete Minute hat das gleiche Gewicht. Sind mindestens 18 der letzten 24 Stunden erfasst, gilt der Schnitt dieser Aufzeichnungen. Sonst zählen die letzten zwei Stunden. Diese beiden Stunden müssen in jedem Fall lückenlos vorliegen.
 
@@ -57,9 +57,9 @@ Die nächste Preisänderung lässt sich damit nicht vorhersagen. Es gibt keine f
 
 ## Clever tanken
 
-Unter „Clever tanken“ (`/compare`) findest du die günstigste Tankstelle für deine Tankmenge inklusive Hin- und Rückfahrt. Die Übersicht verlinkt über „Rangliste“ direkt dorthin. Die ersten sechs Plätze sind sofort sichtbar, weitere kannst du einblenden. Eine Zeile öffnet die Rechnung mit Tankfüllung, Fahrtkosten und dem Unterschied zu Platz 1. Gibt es für höchstens 30 Cent mehr eine kürzere Fahrt, zeigt die App die günstigste dieser Alternativen an. Bei gleichen Gesamtkosten teilen sich die Stationen einen Platz und die kürzere Fahrt steht zuerst.
+Unter „Clever tanken“ (`/compare`) findest du die günstigste Tankstelle für deine Tankmenge inklusive Hin- und Rückfahrt. Die Übersicht verlinkt über „Rangliste“ direkt dorthin. Die ersten sechs Plätze sind sofort sichtbar, weitere kannst du einblenden. Eine Zeile öffnet die Rechnung mit Tankfüllung, Fahrtkosten und dem Unterschied zu Platz 1. Gibt es für höchstens 30 Cent mehr eine kürzere Fahrt, zeigt die App die günstigste dieser Alternativen an. Bei centgleichen Gesamtkosten empfiehlt die App die Station mit der kürzeren Hin- und Rückfahrt. Die Karte unter dem Regler nennt dann beide Stationen, den gemeinsamen Gesamtpreis und den Unterschied bei der Fahrstrecke.
 
-Wähle zwischen 10 und 60 Litern in Einerschritten oder tippe auf einen der 5er-Werte. Direkt unter dem Regler zeigt „Platz 1 nach Tankmenge“, bei welchen Mengen eine Station oder mehrere gemeinsam vorn liegen. Der aktuelle Bereich ist hervorgehoben. Ein Tipp auf einen anderen Bereich wählt den nächstgelegenen Wert darin. Gewinnt dieselbe Station bei allen Mengen eindeutig, genügt eine kurze Zeile.
+Wähle zwischen 10 und 60 Litern in Einerschritten oder tippe auf einen der 5er-Werte. Die „Empfehlung nach Tankmenge“ fasst aufeinanderfolgende Mengen mit derselben Tankstelle zusammen. Du siehst zunächst bis zu vier Bereiche. Der Bereich für deine Tankmenge bleibt sichtbar und ist hervorgehoben. „Alle anzeigen“ blendet weitere Bereiche ein. Ein Tipp auf einen anderen Bereich wählt den nächstgelegenen Wert darin. Empfiehlt die App bei allen Mengen dieselbe Station, genügt eine kurze Zeile.
 
 Der Browser merkt sich Tankmenge und Verbrauch auf diesem Gerät. Unter der Rangliste kannst du „So rechnen wir“ aufklappen und die Werte auf 40 Liter und 6,5 l/100 km zurücksetzen. Ältere Einstellungen über 60 Liter werden auf 60 Liter begrenzt. Die Quellen und den Link „Kartenfehler melden“ findest du im Seitenfuß, Details zum Routendienst und den Lizenzen unter „Hinweise“.
 
@@ -71,7 +71,7 @@ Der Rechner addiert zur Tankfüllung die Spritkosten einer eigenen Hin- und Rüc
 
 ### Fahrstrecken und Datenschutz
 
-Die Übersicht zeigt die Preise sofort und fragt im Hintergrund bis zu zwei Strecken für die Vorschau ab. „Clever tanken“ berechnet die Fahrstrecken in Gruppen von bis zu zehn Zielen. Die App beginnt mit günstigen und nahen Stationen. Wenn die Tankfüllung allein schon mehr kostet als die sechstgünstigste berechnete Summe, kann sie die Strecke überspringen. Bei geöffneten Tankmengenbereichen prüft die App zusätzlich alle Mengen von 10 bis 60 Litern und lädt dafür benötigte Strecken nach. Die Bereiche sind anfangs geöffnet. Beim Einblenden aller Stationen lädt die App die übrigen Strecken nach.
+Die Übersicht zeigt die Preise sofort und fragt im Hintergrund bis zu zwei Strecken für die Vorschau ab. „Clever tanken“ berechnet die Fahrstrecken in Gruppen von bis zu zehn Zielen. Die App beginnt mit günstigen und nahen Stationen. Wenn die Tankfüllung allein schon mehr kostet als die sechstgünstigste berechnete Summe, kann sie die Strecke überspringen. Für die Empfehlungen prüft die App immer alle Mengen von 10 bis 60 Litern und lädt die dafür benötigten Strecken nach. Beim Einblenden aller Stationen lädt die App die übrigen Strecken nach.
 
 Ohne vollständigen Hin- und Rückweg bleibt die Summe offen. Luftlinien gehen nie als Straßenkilometer in die Kosten ein. Solange eine fehlende Strecke Platz 1 ändern oder zu einem Gleichstand führen kann, ist die Empfehlung als vorläufig gekennzeichnet.
 

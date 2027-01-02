@@ -131,11 +131,14 @@
               <input type="range" min="10" max="60" step="1" id="liters">
               <div id="quantities" aria-label="Tankmenge in Litern" role="group"></div>
               <p id="trip-leader" hidden></p>
-              <details id="trip-ranges" open>
-                <summary><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg>Platz 1 nach Tankmenge <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+              <section id="trip-ranges" aria-labelledby="trip-ranges-title" hidden>
+                <h3 id="trip-ranges-title"><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg>Empfehlung nach Tankmenge</h3>
                 <div id="trip-periods" role="group" aria-label="Tankmenge nach günstigster Tankstelle wählen"></div>
-                <p id="trip-period-note" hidden>Bereiche mit Uhr sind vorläufig.</p>
-              </details>
+                <button type="button" id="trip-periods-more" aria-controls="trip-periods" aria-expanded="false" hidden>
+                  <span>Alle anzeigen</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+                </button>
+                <p id="trip-period-note" hidden>Bereiche mit Uhr sind ganz oder teilweise vorläufig.</p>
+              </section>
               <div class="trip-controls">
                 <label for="consumption">Verbrauch</label>
                 <span class="consumption"><input id="consumption" type="text" inputmode="decimal" maxlength="4" required aria-label="Verbrauch in Litern pro 100 Kilometer" aria-describedby="trip-invalid"> l/100 km</span>

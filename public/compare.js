@@ -1,6 +1,6 @@
 import { $, el, icon, logoNode, priceNode } from './dom.js';
 import { brandOf, cityOf, FUELS, kilometers, priceText, streetOf, supports } from './stations.js';
-import { candidates, DEFAULT_TRIP, MAX_LITERS, MIN_LITERS, nextBatch, rankTrips, tripSettings, volumeLeaders } from './trip.js';
+import { candidates, DEFAULT_TRIP, MAX_LITERS, MIN_LITERS, nextBatch, rankTrips, tripSettings, visibleBands, volumeLeaders } from './trip.js';
 import { routeLink } from './views.js';
 
 const DAY = 86_400_000;
@@ -53,10 +53,9 @@ function showWinner({ best, tie, uncertain, shorter, alternative }, liters, busy
     return;
   }
   title.replaceChildren(icon(uncertain ? 'clock' : 'check'),
-    (uncertain ? 'Bisher am günstigsten' : tie ? 'Gemeinsam auf Platz 1' : 'Am günstigsten') + ' für ' + liters + ' Liter');
-  const foot = tie && best.meters < alternative.meters ? 'Gleicher Preis, kürzere Fahrt' : 'Inklusive Hin- und Rückfahrt';
-  $('trip-result').replaceChildren(stationName(best.station), el('strong', {}, eur(best.total)), el('p', {}, foot),
-    routeLink(best.station, place));
+    (uncertain ? 'Bisher am günstigsten' : 'Am günstigsten') + ' für ' + liters + ' Liter');
+  $('trip-result').replaceChildren(stationName(best.station), el('strong', {}, eur(best.total)),
+    el('p', {}, 'Inklusive Hin- und Rückfahrt'), routeLink(best.station, place));
   const part = (symbol, text, amount) => el('div', {}, icon(symbol),
     el('span', {}, el('small', {}, text), el('b', {}, eur(amount))));
   $('trip-bills').replaceChildren(part('pump', fillLabel(best, liters), best.fill),
@@ -69,8 +68,9 @@ function showWinner({ best, tie, uncertain, shorter, alternative }, liters, busy
   let heading = other + ' kostet ' + money(delta) + ' mehr';
   let caption = [fullName(alternative.station), km(alternative.meters) + ' gesamt'].join(' · ');
   if (tie) {
-    heading = other + ' kostet ebenfalls ' + eur(best.total);
-    caption = distance ? 'Zu ' + name(best.station) + ' fährst du ' + km(-distance) + ' weniger.' : 'Beide Wege sind gleich lang.';
+    const recommended = short(best.station, alternative.station);
+    heading = recommended + ' und ' + other + ' kosten je ' + eur(best.total);
+    caption = distance ? 'Zu ' + recommended + ' fährst du ' + km(-distance) + ' weniger.' : 'Beide Wege sind gleich lang.';
   } else if (shorter) {
     heading = km(distance) + ' kürzer für ' + money(delta) + ' mehr';
     caption = fullName(alternative.station) + ' · ' + eur(alternative.total);
@@ -89,30 +89,39 @@ function explanation(row, best, liters) {
     line(fillLabel(row, liters), row.fill), line(driveLabel(row), row.drive), el('p', {}, note));
 }
 
-function showPeriods({ bands, winner }, liters, select) {
+function showPeriods({ bands, winner }, liters, select, expanded) {
   const periods = $('trip-periods');
   $('trip-leader').hidden = !winner;
-  $('trip-ranges').hidden = !!winner || !bands[0].leaders.length;
+  $('trip-ranges').hidden = !!winner || !bands[0].station;
   if (winner) {
     $('trip-leader').replaceChildren(icon('bulb'), el('span', { title: fullName(winner) },
-      el('strong', {}, name(winner)), ' ist bei jeder Tankmenge am günstigsten.'));
+      el('strong', {}, name(winner)), ' ist unsere Empfehlung für alle Tankmengen.'));
   }
   if ($('trip-ranges').hidden) {
     periods.replaceChildren();
     return;
   }
-  $('trip-period-note').hidden = !bands.some((band) => band.uncertain);
-  const focused = [...periods.children].indexOf(document.activeElement);
-  periods.replaceChildren(...bands.map(({ start, end, leaders, uncertain }) => {
+  const compact = visibleBands(bands, liters);
+  const visible = expanded ? bands : compact;
+  const more = $('trip-periods-more');
+  more.hidden = compact.length === bands.length;
+  more.setAttribute('aria-expanded', expanded);
+  more.querySelector('span').textContent = expanded ? 'Weniger anzeigen' : 'Alle anzeigen';
+  $('trip-period-note').hidden = !visible.some((band) => band.uncertain);
+  const focused = periods.contains(document.activeElement) ? Number(document.activeElement.value) : null;
+  periods.replaceChildren(...visible.map(({ start, end, station, uncertain }) => {
     const amount = Math.max(start, Math.min(end, liters));
     const range = start + (start === end ? '' : '–' + end) + ' l';
-    const label = leaders.map(fullName).join(' / ');
-    return el('button', { type: 'button', 'aria-pressed': amount === liters, title: label,
+    const label = fullName(station);
+    return el('button', { type: 'button', value: amount, 'aria-pressed': amount === liters, title: label,
       'aria-label': range + (uncertain ? ' · vorläufig' : '') + ' · ' + label, onclick: () => select(amount) },
     el('small', {}, range, uncertain && icon('clock')),
-    el('span', {}, leaders.length > 1 ? 'Gleichauf' : name(leaders[0]), amount === liters && icon('check')));
+    el('span', {}, name(station), amount === liters && icon('check')));
   }));
-  periods.children[focused]?.focus({ preventScroll: true });
+  if (focused != null) {
+    const index = visible.findIndex(({ start, end }) => start <= focused && focused <= end);
+    periods.children[index]?.focus({ preventScroll: true });
+  }
 }
 
 export function createComparison({ settings, store, load }) {
@@ -124,9 +133,10 @@ export function createComparison({ settings, store, load }) {
   let loading = false;
   let failure = '';
   let showAll = false;
+  let showAllBands = false;
 
   function showRows(rank, busy) {
-    const { ranked, unranked, best, uncertain, tie, alternative } = rank;
+    const { ranked, unranked, best, uncertain, alternative } = rank;
     const count = $('trip-count');
     count.classList.toggle('pending', !!unranked.length || extending);
     count.replaceChildren(icon(unranked.length || extending ? 'clock' : 'check'),
@@ -138,19 +148,17 @@ export function createComparison({ settings, store, load }) {
     $('trip-note').textContent = note;
     const rows = $('trip-rows');
     const focused = rows.contains(document.activeElement) && document.activeElement.closest('li')?.dataset.id;
-    let place = 0;
     const visible = showAll ? ranked : ranked.slice(0, VISIBLE);
     rows.replaceChildren(...visible.map((row, i) => {
-      if (!i || row.total !== ranked[i - 1].total) place = i + 1;
-      const first = row.total === best.total;
-      const label = first ? (uncertain ? 'Bisher vorn' : tie ? 'Gleichauf' : 'Günstigste') : '+' + eur(row.total - best.total);
+      const first = row === best;
+      const label = first ? (uncertain ? 'Bisher vorn' : 'Empfohlen') : row.total > best.total ? '+' + eur(row.total - best.total) : '';
       const open = expanded === row.station.id;
       const control = el('button', { class: 'trip-line', type: 'button', 'aria-expanded': open,
         'aria-controls': 'bill-' + i, onclick: () => {
           expanded = open ? undefined : row.station.id;
           showRows(rank, busy);
-        } }, el('span', { class: 'trip-place' }, place), stationName(row.station, km(row.meters)), priceNode(row.price),
-      el('span', { class: 'trip-cost' }, el('b', {}, eur(row.total)), el('small', {}, label)), icon('down'));
+        } }, el('span', { class: 'trip-place' }, i + 1), stationName(row.station, km(row.meters)), priceNode(row.price),
+      el('span', { class: 'trip-cost' }, el('b', {}, eur(row.total)), label && el('small', {}, label)), icon('down'));
       const detail = el('div', { id: 'bill-' + i, hidden: open ? null : '' }, open && explanation(row, best, settings.liters));
       return el('li', { class: first ? 'first' : null, 'data-id': row.station.id },
         control, routeLink(row.station, settings.place, true), detail);
@@ -183,7 +191,7 @@ export function createComparison({ settings, store, load }) {
     if (!list.length || (preview ? $('compare-link').hidden : view !== 'compare')) return;
     const rank = rankTrips(list, fuel, settings, (s) => routes.get(key(s))?.route);
     if (extending) rank.uncertain = true;
-    const periods = !preview && $('trip-ranges').open ? volumeLeaders(rank, extending) : null;
+    const periods = preview ? null : volumeLeaders(rank, extending);
     const canLoad = !extending && !failure && !loading && (!preview || !list.some((s) => routes.has(key(s))));
     const needed = periods?.needed ?? new Set();
     if (retry.size) for (const s of list) if (retry.has(key(s))) needed.add(s);
@@ -198,7 +206,7 @@ export function createComparison({ settings, store, load }) {
     const busy = extending || loading || targets.length > 0;
     showWinner(rank, settings.liters, busy, settings.place);
     showRows(rank, busy);
-    if (periods) showPeriods(periods, settings.liters, selectLiters);
+    showPeriods(periods, settings.liters, selectLiters, showAllBands);
     $('trip-formula').textContent = 'Wir addieren zur Tankfüllung die Spritkosten für Hin- und Rückfahrt ab dem gewählten Suchort. '
       + 'Für alle Fahrten gilt derselbe Preis von ' + priceText(rank.reference) + ' €/l für ' + FUELS[fuel]
       + ' an der nach Luftlinie nächsten geöffneten Station mit Preis. Wir runden beide Beträge einzeln auf Cent. '
@@ -250,7 +258,9 @@ export function createComparison({ settings, store, load }) {
       failure = '';
       expanded = undefined;
       showAll = false;
+      showAllBands = false;
     }
+    if (fuel !== state.fuel || view !== state.view) showAllBands = false;
     if (fuel !== state.fuel || view !== state.view || !list.length) failure = '';
     view = state.view;
     fuel = state.fuel;
@@ -294,7 +304,10 @@ export function createComparison({ settings, store, load }) {
     showAll = !showAll;
     display();
   };
-  $('trip-ranges').ontoggle = display;
+  $('trip-periods-more').onclick = () => {
+    showAllBands = !showAllBands;
+    display();
+  };
   for (let n = MIN_LITERS; n <= MAX_LITERS; n += 5) {
     $('quantities').append(el('button', { type: 'button', value: n, 'aria-label': n + ' Liter', onclick: () => selectLiters(n) }, n));
   }

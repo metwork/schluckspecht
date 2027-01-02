@@ -22,6 +22,7 @@ export function candidates(all, fuel) {
 
 const mills = (price) => Math.round(price * 1000);
 const fillCost = (price, liters) => Math.round(liters * mills(price) / 10);
+const byRoute = (a, b) => a.meters - b.meters || a.station.id.localeCompare(b.station.id);
 
 // Round each bill to cents. Price the consumed fuel at the same rate for every trip.
 export function cost(price, route, { liters, consumption }, reference) {
@@ -45,7 +46,7 @@ export function rankTrips(list, fuel, settings, routeFor) {
     if (bill.total == null) unranked.push({ ...row, attempted: route !== undefined });
     else ranked.push(row);
   }
-  ranked.sort((a, b) => a.total - b.total || a.meters - b.meters || a.station.id.localeCompare(b.station.id));
+  ranked.sort((a, b) => a.total - b.total || byRoute(a, b));
   const best = ranked[0];
   const uncertain = unranked.some((row) => !best || row.fill <= best.total);
   const tie = ranked.length > 1 && ranked[1].total === best.total;
@@ -53,20 +54,19 @@ export function rankTrips(list, fuel, settings, routeFor) {
   return { ranked, unranked, best, uncertain, tie, shorter, alternative: shorter || ranked[1], reference };
 }
 
-// Reuse the same driving costs across the entire slider. Keep all tied leaders in each interval.
+// The rows are sorted for the selected volume. Resolve ties again for each liter on the slider.
 export function volumeLeaders({ ranked, unranked }, extending = false) {
   const bands = [];
   const needed = new Set();
   for (let liters = MIN_LITERS; liters <= MAX_LITERS; liters++) {
     let minimum = Infinity;
-    let leaders = [];
+    let best;
     for (const row of ranked) {
       const total = fillCost(row.price, liters) + row.drive;
-      if (total < minimum) {
+      if (!best || total < minimum || (total === minimum && byRoute(row, best) < 0)) {
         minimum = total;
-        leaders = [];
+        best = row;
       }
-      if (total === minimum) leaders.push(row.station);
     }
     let uncertain = extending;
     for (const row of unranked) {
@@ -74,16 +74,26 @@ export function volumeLeaders({ ranked, unranked }, extending = false) {
       uncertain = true;
       if (!row.attempted) needed.add(row.station);
     }
+    const station = best?.station;
     const last = bands.at(-1);
-    if (last && last.uncertain === uncertain && last.leaders.length === leaders.length
-        && leaders.every((station, i) => station === last.leaders[i])) {
+    if (last && last.station === station) {
       last.end = liters;
-    } else bands.push({ start: liters, end: liters, leaders, uncertain });
+      last.uncertain ||= uncertain;
+    } else bands.push({ start: liters, end: liters, station, uncertain });
   }
-  // Only collapse the entire range when no outstanding station can win or tie.
+  // Only collapse the entire range once every volume is confirmed.
   const [first] = bands;
-  const winner = bands.length === 1 && !first.uncertain && first.leaders.length === 1 ? first.leaders[0] : null;
+  const winner = bands.length === 1 && !first.uncertain ? first.station ?? null : null;
   return { bands, needed, winner };
+}
+
+// Limit the displayed ranges only after evaluating every station and volume.
+export function visibleBands(bands, liters) {
+  const limit = 4;
+  if (bands.length <= limit) return bands;
+  const selected = bands.findIndex(({ end }) => liters <= end);
+  const start = Math.max(0, selected - limit + 1);
+  return bands.slice(start, start + limit);
 }
 
 // Interleave low posted prices and nearby stations to get a useful upper bound quickly.

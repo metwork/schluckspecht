@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assess, eligible, listComparison } from '../public/advice.js';
+import { adviceText, assess, eligible } from '../public/advice.js';
 import { RANGES, sections, timeFrame } from '../public/history.js';
 
 const HOUR = 3_600_000;
@@ -28,13 +28,13 @@ test('Tipps nur für aktuelle Preise geöffneter deutscher Stationen, auch für 
   assert.equal(eligible(station, 'super95', now), false);
 });
 
-test('Listenschnitt und zeitlicher Verlauf können in unterschiedliche Richtungen zeigen', () => {
-  const result = assess(history([23, 0, 1.939], [0, 0, 1.949]), 1.949);
-  assert.equal(result.difference, 0.01);
-  assert.equal(result.action, 'neutral');
-  assert.match(listComparison(1.949, 1.982), /3,3 ct\/l unter dem Schnitt/);
-  assert.equal(listComparison(1.949, 1.949), '');
-  assert.equal(listComparison(1.949, null), '');
+test('die Sprechblase enthält nur Empfehlung und Vergleich mit dem eigenen Preisverlauf', () => {
+  const result = assess(history([23, 0, 1.936], [0, 0, 1.949]), 1.949);
+  assert.deepEqual(adviceText(result, true), ['Bei Bedarf tanken', '1,3 ct/l über dem 24-h-Ø']);
+  assert.deepEqual(adviceText(result), ['Bei Bedarf tanken', '1,3 ct/l über dem 24-h-Schnitt']);
+  const short = assess(history([3, 0, 1.96], [0, 0, 1.93]), 1.93);
+  assert.deepEqual(adviceText(short, true), ['Jetzt tanken', '3 ct/l unter dem 2-h-Ø']);
+  assert.deepEqual(adviceText(assess(history(), 1.8), true), ['Noch kein Tipp', 'Zu wenig Preisdaten']);
 });
 
 test('der Tagesvergleich gewichtet nach Dauer und lässt frühere Lücken aus', () => {
