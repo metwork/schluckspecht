@@ -1,6 +1,6 @@
 // Stateless station components receive all data through their arguments.
 import { el, icon, logoNode, priceNode } from './dom.js';
-import { stationLink } from './routes.js';
+import { googleMapsLink, stationLink } from './routes.js';
 import { asOf, brandOf, cents, cityOf, countryOf, FUELS, FUELS_BY_COUNTRY, kilometers, streetOf, supports } from './stations.js';
 
 function badge(s) {
@@ -8,22 +8,19 @@ function badge(s) {
   return el('span', { class: 'country', title: country === 'AT' ? 'Österreich' : 'Deutschland' }, country);
 }
 
-export const routeLink = (s) =>
-  el(
-    'a',
-    {
-      class: 'primary',
-      href: `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`,
-      target: '_blank',
-      rel: 'noopener',
-      'aria-label': `Route zu ${[brandOf(s).name, streetOf(s)].filter(Boolean).join(', ')}`,
-    },
-    icon('route'),
-    'Route',
-  );
+export function routeLink(s, place, compact = false) {
+  const href = googleMapsLink(s, place);
+  if (!href) return null;
+  const target = [brandOf(s).name, streetOf(s) || cityOf(s)].filter(Boolean).join(', ');
+  const label = 'Mit Google Maps zu ' + target + ' navigieren';
+  return el('a', {
+    class: compact ? 'maps-link' : 'primary maps-button',
+    href, target: '_blank', rel: 'noopener noreferrer', title: label, 'aria-label': label,
+  }, icon('route'), !compact && 'Google Maps');
+}
 
 // Show the cheapest station in the main card.
-export function bestStation(s, { fuel, average }) {
+export function bestStation(s, { fuel, average, place }) {
   const saving = average == null ? 0 : Math.round((average - s[fuel]) * 100);
   return [
     priceNode(s[fuel]),
@@ -32,7 +29,7 @@ export function bestStation(s, { fuel, average }) {
       `${saving} ct unter Ø der Liste`),
     el('p', { class: 'where' }, el('b', {}, brandOf(s).name), streetOf(s)),
     el('p', { class: 'facts' }, `${kilometers(s.distance)} entfernt`, s.showCountry && badge(s)),
-    el('div', { class: 'actions' }, routeLink(s), el('a', { class: 'ghost', href: stationLink(s), 'data-route': '' }, 'Details')),
+    el('div', { class: 'actions' }, routeLink(s, place), el('a', { class: 'ghost', href: stationLink(s), 'data-route': '' }, 'Details')),
   ].filter(Boolean);
 }
 
@@ -76,7 +73,7 @@ export function placeTile({ name, radius }, s, { fuel, best, text, onOpen }) {
 
 // Reuse list rows for the mobile map card. In Favorites, shorten the text and move the address to its
 // own line to make room for the chart.
-export function row(s, { fuel, best, level, favorite, trend }) {
+export function row(s, { fuel, best, level, favorite, trend, place }) {
   const difference = extra(s, fuel, best);
   const closed = s.isOpen === false;
   const status = closed ? 'Geschlossen' : s.isOpen ? 'Geöffnet' : 'Öffnungsstatus unbekannt';
@@ -85,7 +82,7 @@ export function row(s, { fuel, best, level, favorite, trend }) {
   const distance = kilometers(s.distance);
   const lines = trend ? [address, distance] : [[distance, address].filter(Boolean).join(' · ')];
   const alternative = s.country === 'AT' ? 'Super 95' : 'E5 / E10';
-  return el(
+  const station = el(
     'a',
     { href: stationLink(s), 'data-route': '', class: closed ? 'row closed' : 'row', 'data-id': s.id },
     el('span', { class: 'row-logo', title: status },
@@ -112,10 +109,11 @@ export function row(s, { fuel, best, level, favorite, trend }) {
       closed && el('small', { class: 'closed-label' }, status),
     ),
   );
+  return el('div', { class: 'station-row' }, station, routeLink(s, place, true));
 }
 
 // Station details for the mobile dialog and desktop map card.
-export function details(s, { fuel, tip, favorite, hours, chart, onFavorite, onClose }) {
+export function details(s, { fuel, tip, favorite, hours, chart, onFavorite, onClose, place }) {
   return el(
     'div',
     { class: s.osm ? 'station location-only' : 'station' },
@@ -157,7 +155,7 @@ export function details(s, { fuel, tip, favorite, hours, chart, onFavorite, onCl
     el(
       'div',
       { class: 'actions' },
-      routeLink(s),
+      routeLink(s, place),
       el(
         'button',
         { type: 'button', class: 'star', 'aria-pressed': String(favorite), onclick: onFavorite },

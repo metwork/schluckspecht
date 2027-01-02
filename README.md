@@ -63,6 +63,8 @@ Wähle zwischen 10 und 60 Litern in Einerschritten oder tippe auf einen der 5er-
 
 Die Rangliste berücksichtigt geöffnete Stationen mit aktuellem Preis für die gewählte Sorte. In Österreich fehlen je nach Abfrage Preise. Bei Diesel lassen sich auch Stationen beiderseits der Grenze vergleichen. Der Suchort ist der Ausgangspunkt für die Fahrt. Bei einem Ort oder einer Postleitzahl entspricht er dem Suchtreffer. Für die Fahrt von deiner aktuellen Position wählst du „Mein Standort“.
 
+Mit „Startpunkt wählen“ kannst du direkt auf der Karte eine Ausfahrt oder einen anderen Startpunkt festlegen. Tippe auf die Straße oder bewege die Karte unter der Markierung. Die Pfeiltasten funktionieren ebenfalls. Der blaue Kreis zeigt bei aktiver Ortung die vom Gerät gemeldete Genauigkeit. „Zurücksetzen“ zentriert die Karte wieder auf den bisherigen Startpunkt. Erst „Startpunkt übernehmen“ aktualisiert die Rangliste und die Übersicht. Der Kartenpunkt bleibt nach dem Neuladen erhalten. Über das Standort-Symbol aktivierst du wieder „Mein Standort“.
+
 Der Rechner addiert zur Tankfüllung die Spritkosten einer eigenen Hin- und Rückfahrt. Für den verfahrenen Sprit gilt ein einheitlicher Literpreis von der nach Luftlinie nächsten geöffneten Station mit Preis. Tankfüllung und Fahrtkosten werden einzeln auf Cent gerundet. Zeit, Maut und Verschleiß bleiben unberücksichtigt.
 
 ### Fahrstrecken und Datenschutz
@@ -71,7 +73,9 @@ Die Übersicht zeigt die Preise sofort und fragt im Hintergrund bis zu zwei Stre
 
 Ohne vollständigen Hin- und Rückweg bleibt die Summe offen. Luftlinien gehen nie als Straßenkilometer in die Kosten ein. Solange eine fehlende Strecke Platz 1 ändern oder zu einem Gleichstand führen kann, ist die Empfehlung als vorläufig gekennzeichnet.
 
-Der Server übergibt den auf drei Nachkommastellen gerundeten Suchpunkt und die Stationskoordinaten an einen OSRM-Routendienst. Dieser berechnet beide Richtungen getrennt. Es handelt sich um geplante Straßenrouten ohne Live-Verkehr. Der Server hält die Strecken für 24 Stunden im Arbeitsspeicher. Tankmenge und Verbrauch bleiben auf dem Gerät.
+Für die Vorschau und die Rangliste übergibt der Server Start und Ziel mit jeweils fünf Nachkommastellen an einen OSRM-Routendienst. Die reine Preissuche bei den Anbietern verwendet weiterhin drei Nachkommastellen. Dieser berechnet beide Richtungen getrennt. Es handelt sich um geplante Straßenrouten ohne Live-Verkehr. Der Server hält die Strecken für 24 Stunden im Arbeitsspeicher. Tankmenge und Verbrauch bleiben auf dem Gerät.
+
+„Google Maps“ und die Navigationspfeile öffnen die Autoroute zur gewählten Station. Erst beim Öffnen erhält Google Maps den Zielpunkt sowie einen gegebenenfalls manuell gesetzten Kartenpunkt. Bei „Mein Standort“ und normalen Ortssuchen lässt Schluckspecht das Startfeld frei, damit Maps den Gerätestandort nutzen kann. Je nach Gerät, Standortfreigabe und Entfernung zum Startpunkt startet die Navigation oder es erscheint eine Routenvorschau. Die Strecke kann von der OSRM-Berechnung abweichen.
 
 - Standardmäßig ist für den privaten Einsatz [routing.openstreetmap.de](https://routing.openstreetmap.de/about.html) von FOSSGIS eingestellt. Der Dienst protokolliert die Abfragen und garantiert keine Verfügbarkeit. Die [Nutzungsbedingungen](https://www.fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen/) verlangen eine erreichbare Kontaktadresse des Betreibers. Trage dafür in der `.env` bei `ROUTING_CONTACT` eine zur Veröffentlichung bestimmte E-Mail-Adresse ein. Die App zeigt sie unter „Hinweise“ an.
 - Alternativ kannst du mit `OSRM_URL` deinen eigenen OSRM-Server für Autos angeben, beispielsweise `http://osrm:5000`. Benötigt wird die Table-API mit `annotations=distance`. Für den Standarddienst ist kein API-Schlüssel erforderlich.
@@ -125,7 +129,7 @@ Vom Home-Bildschirm startet Schluckspecht wie eine App, ohne die Leisten von Saf
 
 ## Links im Browser
 
-Die Übersicht liegt unter `/`, die Karte unter `/map`, „Clever tanken“ unter `/compare` und die Favoriten unter `/favorites`. Die Ortssuche öffnet sich unter `/search`, die Quellenhinweise unter `/info`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
+Die Übersicht liegt unter `/`, die Karte unter `/map`, „Clever tanken“ unter `/compare` und die Favoriten unter `/favorites`. Die Startpunktauswahl öffnet sich unter `/compare/start`, die Ortssuche unter `/search`, die Quellenhinweise unter `/info`. Auf großen Bildschirmen stehen Karte und Übersicht nebeneinander. Die Browserpfeile führen dich zurück und wieder vorwärts.
 
 Über „Details“ oder eine Tankstellenzeile kannst du den Link zu einer Station kopieren und in einem neuen Tab öffnen. Die Adresse `/station/<ID>` enthält zusätzlich die gerundeten Koordinaten der Tankstelle. So kann Schluckspecht sie auch außerhalb des aktuellen Umkreises finden. Der zuletzt gewählte Suchort bleibt erhalten. GPS-Position, Suchbegriffe und persönliche Favoriten bleiben aus der Adresse heraus. Ein geteilter Favoritenlink öffnet die Favoriten des jeweiligen Browsers.
 
@@ -133,6 +137,8 @@ Die Übersicht liegt unter `/`, die Karte unter `/map`, „Clever tanken“ unte
 
 - Schluckspecht merkt sich die letzte Ortswahl in diesem Browser, auch nach einem Neustart oder einer längeren Pause. Das gilt für Suchtreffer, gemerkte Orte und „Hier suchen“ auf der Karte. Ein Tipp auf den Ortsnamen öffnet die Auswahl.
 - Beim ersten Besuch und nach der Wahl von „Mein Standort“ fragt die App beim Öffnen die aktuelle Position ab. Dafür braucht der Browser deine Erlaubnis und HTTPS oder localhost. Falls die Ortung scheitert, zeigt die App den letzten Standort oder beim ersten Start Nürnberg. Beim erneuten Öffnen versucht sie die Ortung wieder.
+- Bei „Mein Standort“ fordert die App bei jeder Ortung eine frische Position mit hoher Genauigkeit an, auch beim Aktualisieren der Preise über den Pfeil. Nach 15 Sekunden läuft die Anfrage ab. Das Gerät bestimmt die erreichbare Genauigkeit. Bei einer Abweichung von mindestens zehn Metern vom bisherigen Startpunkt berechnet die App die Fahrstrecken neu. Das Standort-Symbol übernimmt die neue Position auch bei kleineren Abständen.
+- Die Meterangabe neben dem Preisstand zeigt die vom Browser geschätzte Genauigkeit der letzten erfolgreichen Messung. Bei mehr als 50 Metern erscheint „Ungenaue Ortung“. Bei einer fehlenden Angabe ist die Genauigkeit unbekannt. Die App speichert diese Messgenauigkeit nur für die laufende Sitzung.
 - Der Umkreis steht neben der Sorte. Jeder gemerkte Ort hat seinen eigenen, überall sonst gilt der zuletzt gewählte. Bei den Favoriten steht zu jedem Ort der günstigste Preis in seinem Umkreis.
 - „Stand 14:32 Uhr“ gibt die Abrufzeit der Preise an. Bei mehreren Quellen steht oben der älteste Abruf, in den Details der jeweilige Stand.
 - Der Punkt am Tankstellenlogo zeigt den gemeldeten Öffnungsstatus. Grün bedeutet geöffnet, Rot bedeutet geschlossen. Bei geschlossenen Stationen steht zusätzlich „Geschlossen“ unter dem Preis. Ein graues Fragezeichen bedeutet, dass die Angabe fehlt.

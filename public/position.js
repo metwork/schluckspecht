@@ -1,5 +1,12 @@
+import { distanceKm } from './stations.js';
+
 export const HERE = 'Mein Standort';
 export const LAST_SEEN = 'Letzter Standort';
+export const MAP_START = 'Kartenpunkt';
+export const POOR_ACCURACY = 50; // Meters
+
+// Compare against the last routing origin so small steps accumulate.
+export const moved = (origin, fix) => distanceKm(origin, fix) * 1000 >= 10;
 
 // Older settings only distinguished GPS from fixed places by name.
 export function restoreLocation({ place, followLocation }) {
@@ -13,15 +20,19 @@ export function restoreLocation({ place, followLocation }) {
 const LOCKED = 'Der Standort ist gesperrt. Erlaub ihn in den Einstellungen oder such nach einem Ort.';
 const UNKNOWN = 'Der Standort ließ sich nicht bestimmen. Such stattdessen nach einem Ort.';
 
-export function currentPosition() {
-  if (!window.isSecureContext || !navigator.geolocation) {
+export function currentPosition({ isSecureContext, navigator } = window) {
+  if (!isSecureContext || !navigator.geolocation) {
     return Promise.reject(new Error('Den Standort gibt der Browser nur über HTTPS frei. Such stattdessen nach einem Ort.'));
   }
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude }),
+      ({ coords }) => resolve({
+        lat: coords.latitude,
+        lng: coords.longitude,
+        accuracy: Number.isFinite(coords.accuracy) && coords.accuracy >= 0 ? Math.ceil(coords.accuracy) : null,
+      }),
       ({ code }) => reject(new Error(code === 1 ? LOCKED : UNKNOWN)),
-      { timeout: 10_000, maximumAge: 60_000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15_000 },
     );
   });
 }

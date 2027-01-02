@@ -30,8 +30,12 @@ test('die Routenabfrage rundet den Start, bündelt parallele Anfragen und enthä
   });
   const result = await Promise.all([post(sample), post({ ...sample, consumption: 9.5 }), post(sample)]);
   for (const response of result) assert.deepEqual(await response.json(), { trips });
-  await post({ ...sample, origin: [49.4522, 11.0768] });
-  assert.deepEqual(requests, ['https://routes.example.org/osrm/table/v1/driving/11.077,49.452;11.069,49.45;11.102,49.44?annotations=distance']);
+  await post({ ...sample, origin: [49.452101, 11.076702] });
+  await post({ ...sample, origin: [49.452206, 11.076804] });
+  assert.deepEqual(requests, [
+    'https://routes.example.org/osrm/table/v1/driving/11.0767,49.4521;11.069,49.45;11.102,49.44?annotations=distance',
+    'https://routes.example.org/osrm/table/v1/driving/11.0768,49.45221;11.069,49.45;11.102,49.44?annotations=distance',
+  ]);
 });
 
 test('ungültige, zu große oder zu weite Anfragen erreichen den Routendienst nicht', async (t) => {

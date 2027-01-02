@@ -61,7 +61,13 @@
             <h1 id="title"></h1>
             <button type="button" id="save-place" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-star"/></svg></button>
           </div>
-          <p id="status" aria-live="polite"></p>
+          <div class="location-meta">
+            <p id="accuracy" role="status" hidden></p>
+            <p id="status" aria-live="polite"></p>
+          </div>
+          <a href="/compare/start" data-route id="start-link" aria-haspopup="dialog" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span>Startpunkt wählen</span>
+          </a>
         </div>
         <button type="button" class="round" id="refresh" aria-label="Preise aktualisieren" title="Preise aktualisieren"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
       </div>
@@ -212,8 +218,9 @@
       <dd><a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control Spritpreisrechner</a></dd>
       <dt>Karte und Standorte</dt>
       <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · ODbL</dd>
-      <dt>Fahrstrecken bei „Clever tanken“</dt>
-      <dd>Der Server übermittelt den gerundeten Startpunkt und die Stationskoordinaten an den Routendienst. Standardmäßig ist das <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM von FOSSGIS</a>. Der Dienst protokolliert Abfragen. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Kartenfehler melden</a></dd>
+      <dt>Fahrstrecken und Navigation</dt>
+      <dd>Für die Vorschau und „Clever tanken“ übermittelt der Server Startpunkt und Tankstellen auf fünf Nachkommastellen genau an den Routendienst. Standardmäßig ist das <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM von FOSSGIS</a>. Der Dienst protokolliert Abfragen. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Kartenfehler melden</a></dd>
+      <dd>Beim Öffnen von Google Maps werden die Zielkoordinaten und ein gegebenenfalls auf der Karte gesetzter Startpunkt übergeben. Google Maps berechnet eine eigene Route.</dd>
       <!-- operator -->
       <dt>Tankstellenlogos</dt>
       <dd><a href="/logos.html" target="_blank" rel="noopener">Bildquellen und Lizenzen</a></dd>
@@ -236,6 +243,24 @@
       <ul id="saved-places" aria-label="Gemerkte Orte"></ul>
       <button type="button" id="locate-here"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Mein Standort</button>
     </div>
+  </dialog>
+
+  <dialog id="start-dialog" aria-labelledby="start-title" aria-describedby="start-help">
+    <div class="dialog-head">
+      <h2 id="start-title">Startpunkt wählen</h2>
+      <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <p id="start-help">Tippe auf die Straße oder verschiebe die Karte, bis die Spitze auf deiner Ausfahrt liegt.</p>
+    <div class="start-frame">
+      <div id="start-map" tabindex="0" aria-label="Startpunkt mit den Pfeiltasten verschieben"></div>
+      <svg class="icon start-pin" aria-hidden="true"><use href="#i-pin"/></svg>
+    </div>
+    <div class="start-selection">
+      <output id="start-coordinates"></output>
+      <button type="button" id="start-reset"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Zurücksetzen</button>
+    </div>
+    <p id="start-info">Dieser Punkt wird auch dein Suchort in der Übersicht. Über „Mein Standort“ wechselst du zurück zur Ortung.</p>
+    <button type="button" class="primary" id="start-confirm"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>Startpunkt übernehmen</button>
   </dialog>
 
   <dialog id="save-dialog" aria-labelledby="save-title">

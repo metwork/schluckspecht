@@ -6,14 +6,42 @@ import { brandOf, countryOf } from './stations.js';
 const PIN_WIDTH = 60;
 const PIN_HEIGHT = 32;
 
-export function createMap(container, { onSelect, onMove }) {
-  const map = L.map(container, { zoomControl: false, attributionControl: false }).setView([51.2, 10.4], 6);
+function baseMap(container, options = {}) {
+  const map = L.map(container, { zoomControl: false, attributionControl: false, ...options });
   L.control.zoom({ position: 'topleft', zoomInTitle: 'Vergrößern', zoomOutTitle: 'Verkleinern' }).addTo(map);
   L.control.attribution({ position: 'topright', prefix: false }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
+  return map;
+}
+
+// Keep the tip of the pin fixed at the center during touch, mouse and keyboard panning.
+export function createStartMap(container, place, fix, onMove) {
+  const map = baseMap(container, { minZoom: 5, doubleClickZoom: false, keyboardPanDelta: 30 });
+  const initial = [place.lat, place.lng];
+  const zoom = place.pinned || fix ? 18 : 16;
+  const reset = () => map.setView(initial, zoom, { animate: false });
+  const center = () => {
+    const { lat, lng } = map.getCenter().wrap();
+    return { lat: +lat.toFixed(5), lng: +lng.toFixed(5) };
+  };
+  if (fix) {
+    // The latest measurement can be a few meters away from the unchanged routing origin.
+    if (fix.accuracy != null) {
+      L.circle(fix, { radius: fix.accuracy, className: 'accuracy-area', interactive: false }).addTo(map);
+    }
+    L.circleMarker(fix, { radius: 6, className: 'home', interactive: false }).addTo(map);
+  }
+  map.on('click', (event) => map.setView(event.latlng, map.getZoom(), { animate: false }));
+  map.on('moveend', () => onMove(center()));
+  reset();
+  return { center, reset, remove: () => map.remove() };
+}
+
+export function createMap(container, { onSelect, onMove }) {
+  const map = baseMap(container).setView([51.2, 10.4], 6);
 
   const area = L.circle([0, 0], { radius: 0, className: 'area', interactive: false }).addTo(map);
   const home = L.circleMarker([0, 0], { radius: 8, className: 'home', interactive: false }).addTo(map);

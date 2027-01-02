@@ -8,18 +8,18 @@ export const DEFAULT_ROUTER = 'https://routing.openstreetmap.de/routed-car';
 const MINUTE = 60_000;
 const invalid = () => new Error('Ungültige Streckenabfrage.');
 
-function point(input, digits) {
+function point(input) {
   if (!Array.isArray(input) || input.length !== 2 || !input.every(Number.isFinite)) throw invalid();
-  const [lat, lng] = input.map((v) => Number(v.toFixed(digits)));
+  const [lat, lng] = input.map((v) => Number(v.toFixed(5)));
   if (lat < 45 || lat > 56 || lng < 5 || lng > 18) throw invalid();
   return { lat, lng };
 }
 
 // API point order is latitude, longitude. OSRM expects longitude first.
 export function coordinates({ origin, destinations } = {}) {
-  const start = point(origin, 3);
+  const start = point(origin);
   if (!Array.isArray(destinations) || !destinations.length || destinations.length > BATCH_SIZE) throw invalid();
-  const ends = destinations.map((p) => point(p, 5));
+  const ends = destinations.map(point);
   if (ends.some((end) => distanceKm(start, end) > REACH + 0.2)) throw invalid();
   return [start, ...ends].map(({ lat, lng }) => [lng, lat].join(',')).join(';');
 }

@@ -4,8 +4,8 @@ import { createComparison } from './compare.js';
 import { $, el, icon } from './dom.js';
 import { createHistoryLoader } from './history.js';
 import { createHours, hoursContent } from './hours.js';
-import { createMap } from './map.js';
-import { currentPosition, HERE, LAST_SEEN, restoreLocation } from './position.js';
+import { createMap, createStartMap } from './map.js';
+import { currentPosition, HERE, LAST_SEEN, MAP_START, moved, POOR_ACCURACY, restoreLocation } from './position.js';
 import { readRoute, stationLink, views } from './routes.js';
 import { asOf, brandOf, comparePrices, countryOf, distanceKm, FUELS, FUELS_BY_COUNTRY, MAX_PLACES, REACH, sortStations, supports, tidy } from './stations.js';
 import { pullToClose, pullToRefresh } from './touch.js';
@@ -18,11 +18,11 @@ const MINUTE = 60_000;
 const MAX_AGE = 5 * MINUTE;
 const MAX_FAVORITES = 50;
 const RADII = [2, 5, 10, 15, 25];
-const SAME_PLACE = 0.2; // Kilometers of tolerance for GPS drift.
+const SAVED_AREA = 0.2; // Kilometers for matching a favorite, independent of the routing origin.
 const MAP_CENTER = 'Kartenausschnitt';
 const TITLES = {
   list: 'Übersicht', map: 'Karte', compare: 'Clever tanken', favorites: 'Favoriten',
-  search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte',
+  search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte', start: 'Startpunkt wählen',
 };
 // The map sits next to the list above this breakpoint. See style.css.
 const wide = matchMedia('(min-width: 921px)');
@@ -71,6 +71,9 @@ let requestId = 0;
 // Count location changes so a late GPS response cannot override a newer selection.
 let placeId = 0;
 let waiting = settings.followLocation;
+// Accuracy belongs to the current fix only. Never restore it with a saved location.
+let lastFix = null;
+let startMap;
 // The map highlights the cheapest station until the user picks one.
 let selected = null;
 
@@ -78,7 +81,8 @@ const source = () => (view === 'favorites' ? 'favorites' : 'list');
 const isFavorite = (s) => favorites.some((f) => f.id === s.id);
 const isDialogOpen = () => Boolean(document.querySelector('dialog[open]'));
 // Wait for location resolution before matching a saved place.
-const savedPlace = () => (waiting ? undefined : savedPlaces.find((place) => distanceKm(place, settings.place) < SAME_PLACE));
+const savedPlace = () => waiting ? undefined : savedPlaces.find((place) =>
+  distanceKm(place, settings.place) < (place.pinned || settings.place.pinned ? 0.001 : SAVED_AREA));
 // Each saved place has its own radius. Use the default radius elsewhere.
 const currentRadius = () => savedPlace()?.radius ?? settings.radius;
 // Keep the price timestamp on each station. An open station may no longer be in the list.
@@ -144,6 +148,16 @@ function renderHead(result) {
   $('save-place').title = saved ? 'Gemerkter Ort' : 'Ort merken';
   $('status').textContent = result ? asOf(result) : '';
   $('status').classList.toggle('stale', Boolean(result?.stale));
+  const live = lastFix && view !== 'favorites';
+  const accuracy = lastFix?.accuracy;
+  const poor = accuracy == null || accuracy > POOR_ACCURACY;
+  $('accuracy').hidden = !live;
+  $('accuracy').classList.toggle('poor', poor);
+  $('accuracy').textContent = !live ? '' : accuracy == null ? 'Genauigkeit unbekannt'
+    : (poor ? 'Ungenaue Ortung' : 'Genauigkeit') + ' ± ' + accuracy.toLocaleString('de-DE') + ' m';
+  $('start-link').hidden = view !== 'compare' || waiting;
+  $('start-link').querySelector('span').textContent = settings.place.pinned ? 'Startpunkt ändern' : 'Startpunkt wählen';
+  if (route.panel === 'start' && !waiting && !$('start-dialog').open) openStartDialog();
   $('demo').hidden = !result?.demo;
   $('radius').querySelector('span').textContent = `${currentRadius()} km`;
   $('radius').querySelector('select').value = currentRadius();
@@ -176,7 +190,7 @@ function heroContent(all, { best, average }) {
     return [
       view === 'favorites' ? 'Deine günstigste Tankstelle' :
         all.some((s) => s.country === 'AT') ? `${name} · günstigste Meldung` : `${name} am günstigsten`,
-      bestStation(best, { fuel, average }),
+      bestStation(best, { fuel, average, place: settings.place }),
     ];
   }
   if (error) return ['Das hat nicht geklappt', notice(error, 'Erneut versuchen', refresh)];
@@ -256,6 +270,7 @@ function render() {
 const stationRow = (s, { best, level }) =>
   row(s, {
     fuel,
+    place: settings.place,
     best,
     level,
     favorite: view !== 'favorites' && isFavorite(s),
@@ -266,6 +281,7 @@ function stationDetails(s, onClose) {
   const grade = supports(s, fuel) ? fuel : s.country === 'AT' ? 'super95' : settings.fuel;
   return details(s, {
     fuel: grade,
+    place: settings.place,
     tip: advice(s, grade, loadHistory),
     favorite: isFavorite(s),
     hours: s.country === 'AT' ? el('div', { class: 'hours-body' }, hoursContent(s.hours)) : hours(s.id),
@@ -409,6 +425,19 @@ function openPlaceDialog() {
   $(wide.matches ? 'query' : 'place-title').focus();
 }
 
+function openStartDialog() {
+  const dialog = $('start-dialog');
+  startMap?.remove();
+  dialog.showModal();
+  startMap = createStartMap($('start-map'), settings.place, lastFix, ({ lat, lng }) => {
+    const valid = lat >= 45 && lat <= 56 && lng >= 5 && lng <= 18;
+    $('start-confirm').disabled = !valid;
+    $('start-coordinates').textContent = valid
+      ? lat.toFixed(5) + '° N · ' + lng.toFixed(5) + '° E' : 'Außerhalb des Suchgebiets';
+  });
+  $('start-map').focus({ preventScroll: true });
+}
+
 function openSaveDialog() {
   const saved = savedPlace();
   if (!saved && savedPlaces.length >= MAX_PLACES) {
@@ -419,7 +448,7 @@ function openSaveDialog() {
   // Use the nearest station to suggest a name for this place.
   const [nearest] = sortStations(stations(), fuel, 'distance');
   $('save-title').textContent = saved ? 'Gemerkter Ort' : 'Ort merken';
-  $('save-name').value = [HERE, LAST_SEEN, MAP_CENTER].includes(place.name) ? tidy(nearest?.place) : place.name;
+  $('save-name').value = [HERE, LAST_SEEN, MAP_CENTER, MAP_START].includes(place.name) ? tidy(nearest?.place) : place.name;
   $('save-button').textContent = saved ? 'Umbenennen' : 'Merken';
   $('save-form').onsubmit = (event) => {
     event.preventDefault();
@@ -706,6 +735,7 @@ function searchAgain() {
 
 function changePlace(place, followLocation = false) {
   stopLocating();
+  if (!followLocation) lastFix = null;
   listFilters = null;
   country = '';
   chosenFuel = null;
@@ -726,6 +756,7 @@ function setPlace(place, followLocation = false) {
   }
   clearSelection();
   $('place-dialog').close();
+  $('start-dialog').close();
   changePlace(place, followLocation);
 }
 
@@ -750,6 +781,7 @@ function stopLocating() {
 // Fall back to the last location when geolocation fails.
 function stayPut() {
   stopLocating();
+  lastFix = null;
   if (settings.place.name === HERE) settings.place = { ...settings.place, name: LAST_SEEN };
   render();
   refresh();
@@ -765,14 +797,17 @@ async function follow(asked) {
   setLocating(false);
 
   if (here instanceof Error) {
-    if (waiting || !asked) stayPut();
+    if (waiting || !asked || settings.followLocation) stayPut();
     if ($('place-dialog').open) $('search-message').textContent = here.message;
     else toast(here.message);
-  } else if (asked) {
-    setPlace({ name: HERE, ...here }, true);
-  } else if (waiting || settings.place.name !== HERE || distanceKm(here, settings.place) > SAME_PLACE) {
-    changePlace({ name: HERE, ...here }, true);
-  } else {
+    return;
+  }
+  lastFix = here;
+  const place = { name: HERE, lat: here.lat, lng: here.lng };
+  if (asked) setPlace(place, true);
+  else if (waiting || settings.place.name !== HERE || moved(settings.place, here)) changePlace(place, true);
+  else {
+    renderHead(data[source()]);
     refresh();
   }
 }
@@ -837,6 +872,15 @@ document.addEventListener('click', (event) => {
 $('refresh').addEventListener('click', refreshHere);
 $('locate').addEventListener('click', () => follow(true));
 $('locate-here').addEventListener('click', () => follow(true));
+$('start-reset').addEventListener('click', () => startMap.reset());
+$('start-confirm').addEventListener('click', () => {
+  setPlace({ name: MAP_START, pinned: true, ...startMap.center() });
+});
+$('start-dialog').addEventListener('close', () => {
+  if ($('start-dialog').open) return;
+  startMap?.remove();
+  startMap = null;
+});
 $('search').addEventListener('submit', searchPlace);
 $('save-place').addEventListener('click', openSaveDialog);
 
@@ -849,7 +893,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
     if (event.target === dialog && !inside) dialog.close();
   });
 }
-for (const [id, panel] of [['station-dialog', 'station'], ['place-dialog', 'search'], ['info-dialog', 'info']]) {
+for (const [id, panel] of [['station-dialog', 'station'], ['place-dialog', 'search'], ['info-dialog', 'info'], ['start-dialog', 'start']]) {
   $(id).addEventListener('close', () => {
     if (!$(id).open && route.panel === panel && !(panel === 'station' && wide.matches)) closePanel();
   });

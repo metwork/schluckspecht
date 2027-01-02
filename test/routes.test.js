@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_PAGE, readRoute, stationLink, views } from '../public/routes.js';
+import { APP_PAGE, googleMapsLink, readRoute, stationLink, views } from '../public/routes.js';
 
 const url = (path) => new URL(path, 'https://example.org');
 
@@ -12,6 +12,21 @@ test('jede Hauptansicht hat eine eigene Adresse, die ohne gespeicherten Zustand 
   assert.deepEqual(readRoute(url('/search')), { view: 'list', panel: 'search' });
   assert.deepEqual(readRoute(url('/info'), 'favorites'), { view: 'favorites', panel: 'info' });
   assert.deepEqual(readRoute(url('/search'), 'constructor'), { view: 'list', panel: 'search' });
+  assert.equal(APP_PAGE.test('/compare/start'), true);
+  assert.deepEqual(readRoute(url('/compare/start')), { view: 'compare', panel: 'start' });
+});
+
+test('Google Maps startet die Autonavigation ohne die GPS-Koordinaten im Link', () => {
+  const station = { lat: 47.26673, lng: 11.39827 };
+  const place = { lat: 47.271234, lng: 11.399998 };
+  const link = new URL(googleMapsLink(station, place));
+  assert.equal(link.origin + link.pathname, 'https://www.google.com/maps/dir/');
+  assert.deepEqual(Object.fromEntries(link.searchParams), {
+    api: '1', destination: '47.26673,11.39827', travelmode: 'driving', dir_action: 'navigate',
+  });
+  const pinned = new URL(googleMapsLink(station, { ...place, pinned: true }));
+  assert.equal(pinned.searchParams.get('origin'), '47.27123,11.40000');
+  assert.equal(googleMapsLink({ ...station, lng: null }), null);
 });
 
 test('Stationslinks enthalten nur die ID und die gerundete Lage der Tankstelle', () => {
