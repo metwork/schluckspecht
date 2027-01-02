@@ -63,11 +63,9 @@
           </div>
           <div class="location-meta">
             <p id="accuracy" role="status" hidden></p>
+            <p id="saved-address" hidden></p>
             <p id="status" aria-live="polite"></p>
           </div>
-          <a href="/compare/start" data-route id="start-link" aria-haspopup="dialog" hidden>
-            <svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg><span>Startpunkt wählen</span>
-          </a>
         </div>
         <button type="button" class="round" id="refresh" aria-label="Preise aktualisieren" title="Preise aktualisieren"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
       </div>
@@ -218,7 +216,7 @@
       <dd><a href="https://www.spritpreisrechner.at/" target="_blank" rel="noopener">E-Control Spritpreisrechner</a></dd>
       <dt>Karte und Standorte</dt>
       <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> · ODbL</dd>
-      <dd>Bei „Mein Standort“ fragt der Server mit den auf fünf Nachkommastellen gerundeten Koordinaten bei <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> die nächstgelegene Adresse ab. Die Hausnummer kann abweichen.</dd>
+      <dd>Für „Mein Standort“ und übernommene Kartenpunkte fragt der Server die nächstgelegene Adresse bei <a href="https://nominatim.openstreetmap.org/" target="_blank" rel="noopener">Nominatim</a> ab. Dafür rundet er die Koordinaten auf fünf Nachkommastellen. Die Hausnummer kann abweichen.</dd>
       <dt>Fahrstrecken und Navigation</dt>
       <dd>Für die Vorschau und „Clever tanken“ übermittelt der Server Startpunkt und Tankstellen auf fünf Nachkommastellen genau an den Routendienst. Standardmäßig ist das <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">OSRM von FOSSGIS</a>. Der Dienst protokolliert Abfragen. <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Kartenfehler melden</a></dd>
       <dd>Beim Öffnen von Google Maps werden die Zielkoordinaten und ein gegebenenfalls auf der Karte gesetzter Startpunkt übergeben. Google Maps berechnet eine eigene Route.</dd>
@@ -235,33 +233,46 @@
       <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <form id="search">
-      <input id="query" type="search" placeholder="Ort oder PLZ in DE oder AT" aria-label="Ort, Straße oder Postleitzahl in Deutschland oder Österreich" autocomplete="off" enterkeyhint="search">
-      <button type="submit" class="primary">Suchen</button>
+      <input id="query" type="search" placeholder="Ort, Straße oder PLZ" aria-label="Ort, Straße oder Postleitzahl in Deutschland oder Österreich" autocomplete="off" enterkeyhint="search">
+      <button type="submit" class="primary" aria-label="Suchen">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Suchen</span>
+      </button>
     </form>
     <p id="search-message" role="alert"></p>
     <div class="choices">
       <ul id="places"></ul>
-      <ul id="saved-places" aria-label="Gemerkte Orte"></ul>
-      <button type="button" id="locate-here"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Mein Standort</button>
+      <button type="button" class="location-option" id="locate-here">
+        <svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>
+        <span>Mein Standort<small>Aktuelle GPS-Position verwenden</small></span>
+      </button>
+      <a class="location-option" id="pick-on-map" href="/search/map" data-route aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg>
+        <span>Auf Karte auswählen<small>Einen beliebigen Punkt festlegen</small></span>
+        <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+      </a>
+      <section id="saved-options" hidden>
+        <h3 id="saved-heading">Gemerkte Orte</h3>
+        <ul id="saved-places" aria-labelledby="saved-heading"></ul>
+      </section>
     </div>
   </dialog>
 
   <dialog id="start-dialog" aria-labelledby="start-title" aria-describedby="start-help">
     <div class="dialog-head">
-      <h2 id="start-title">Startpunkt wählen</h2>
+      <h2 id="start-title">Auf Karte auswählen</h2>
       <button type="button" class="close" aria-label="Schließen"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
-    <p id="start-help">Tippe auf die Straße oder verschiebe die Karte, bis die Spitze auf deiner Ausfahrt liegt.</p>
+    <p id="start-help">Tippe auf den gewünschten Ort oder verschiebe die Karte unter der Markierung.</p>
     <div class="start-frame">
-      <div id="start-map" tabindex="0" aria-label="Startpunkt mit den Pfeiltasten verschieben"></div>
+      <div id="start-map" tabindex="0" aria-label="Karte mit den Pfeiltasten verschieben"></div>
       <svg class="icon start-pin" aria-hidden="true"><use href="#i-pin"/></svg>
     </div>
     <div class="start-selection">
       <output id="start-coordinates"></output>
       <button type="button" id="start-reset"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Zurücksetzen</button>
     </div>
-    <p id="start-info">Dieser Punkt wird auch dein Suchort in der Übersicht. Über „Mein Standort“ wechselst du zurück zur Ortung.</p>
-    <button type="button" class="primary" id="start-confirm"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>Startpunkt übernehmen</button>
+    <p id="start-info">Dieser Punkt gilt für die Umkreissuche und die Fahrtkosten. Mit „Mein Standort“ wechselst du zurück zur Ortung.</p>
+    <button type="button" class="primary" id="start-confirm"><svg class="icon" aria-hidden="true"><use href="#i-pin"/></svg>Ort übernehmen</button>
   </dialog>
 
   <dialog id="save-dialog" aria-labelledby="save-title">

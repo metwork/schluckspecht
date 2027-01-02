@@ -176,7 +176,7 @@ test('Dateien außerhalb von public sind nicht abrufbar', async (t) => {
 test('direkte Browseraufrufe der internen Links liefern die App und lassen andere Pfade unverändert', async (t) => {
   const get = await start(t);
   const home = (await get('/')).text;
-  for (const path of ['/map', '/compare', '/compare/start', '/favorites', '/search', '/info', '/station/at-75?lat=47.27&lng=11.39']) {
+  for (const path of ['/map', '/compare', '/favorites', '/search', '/search/map', '/info', '/station/at-75?lat=47.27&lng=11.39']) {
     const page = await get(path);
     assert.equal(page.status, 200);
     assert.equal(page.text, home);

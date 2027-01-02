@@ -5,6 +5,13 @@ export const LAST_SEEN = 'Letzter Standort';
 export const MAP_START = 'Kartenpunkt';
 export const POOR_ACCURACY = 50; // Meters
 
+// The server already checks the distance to the address. GPS adds measurement uncertainty.
+export function addressLabel(address, place, fix) {
+  if (!address?.street || (!place.pinned && !fix)) return '';
+  const precise = place.pinned || (fix.accuracy != null && fix.accuracy <= POOR_ACCURACY);
+  return precise && address.houseNumber ? address.street + ' ' + address.houseNumber : address.street;
+}
+
 // Compare against the last routing origin so small steps accumulate.
 export const moved = (origin, fix) => distanceKm(origin, fix) * 1000 >= 10;
 

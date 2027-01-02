@@ -1,8 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { currentPosition, HERE, LAST_SEEN, MAP_START, moved, restoreLocation } from '../public/position.js';
+import { addressLabel, currentPosition, HERE, LAST_SEEN, MAP_START, moved, restoreLocation } from '../public/position.js';
 
 const city = { name: 'Bamberg', lat: 49.9, lng: 10.9 };
+
+test('ein Kartenpunkt erhält eine Hausnummer auch ohne GPS, eine ungenaue Ortung nur die Straße', () => {
+  const address = { street: 'Blumenstraße', houseNumber: '12a' };
+  const pin = { ...city, pinned: true };
+  assert.equal(addressLabel(address, pin, null), 'Blumenstraße 12a');
+  assert.equal(addressLabel({ street: 'Hauptstraße' }, pin, null), 'Hauptstraße');
+  assert.equal(addressLabel(null, pin, null), '');
+  assert.equal(addressLabel(address, city, null), '');
+  assert.equal(addressLabel(address, city, { accuracy: 50 }), 'Blumenstraße 12a');
+  assert.equal(addressLabel(address, city, { accuracy: 51 }), 'Blumenstraße');
+  assert.equal(addressLabel(address, city, { accuracy: null }), 'Blumenstraße');
+});
 
 test('beim ersten Besuch und bei unbrauchbaren Koordinaten startet die Standortsuche', () => {
   for (const settings of [{}, { place: null }, { place: { name: 'Ort', lat: null }, followLocation: false }]) {

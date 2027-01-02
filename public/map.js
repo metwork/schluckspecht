@@ -22,7 +22,8 @@ export function createStartMap(container, place, fix, onMove) {
   const map = baseMap(container, { minZoom: 5, doubleClickZoom: false, keyboardPanDelta: 30 });
   const initial = [place.lat, place.lng];
   const zoom = place.pinned || fix ? 18 : 16;
-  const reset = () => map.setView(initial, zoom, { animate: false });
+  // A short pan snaps to whole pixels and can change the last coordinate digit.
+  const reset = () => map.setView(initial, zoom, { reset: true });
   const center = () => {
     const { lat, lng } = map.getCenter().wrap();
     return { lat: +lat.toFixed(5), lng: +lng.toFixed(5) };

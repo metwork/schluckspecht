@@ -12,8 +12,15 @@ test('jede Hauptansicht hat eine eigene Adresse, die ohne gespeicherten Zustand 
   assert.deepEqual(readRoute(url('/search')), { view: 'list', panel: 'search' });
   assert.deepEqual(readRoute(url('/info'), 'favorites'), { view: 'favorites', panel: 'info' });
   assert.deepEqual(readRoute(url('/search'), 'constructor'), { view: 'list', panel: 'search' });
-  assert.equal(APP_PAGE.test('/compare/start'), true);
-  assert.deepEqual(readRoute(url('/compare/start')), { view: 'compare', panel: 'start' });
+});
+
+test('die Kartenauswahl behält die Ausgangsansicht der Ortssuche bei', () => {
+  assert.ok(APP_PAGE.test('/search/map'));
+  assert.deepEqual(readRoute(url('/search/map')), { view: 'list', panel: 'start' });
+  for (const view of Object.keys(views)) {
+    const search = readRoute(url('/search'), view);
+    assert.deepEqual(readRoute(url('/search/map'), search.view), { view, panel: 'start' });
+  }
 });
 
 test('Google Maps startet die Autonavigation ohne die GPS-Koordinaten im Link', () => {

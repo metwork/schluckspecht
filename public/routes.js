@@ -1,5 +1,5 @@
 // The server and service worker serve the app shell at these paths.
-export const APP_PAGE = /^\/(?:map|compare(?:\/start)?|favorites|search|info|station\/[\w-]{1,40})?$/;
+export const APP_PAGE = /^\/(?:map|compare|favorites|search(?:\/map)?|info|station\/[\w-]{1,40})?$/;
 export const views = { list: '/', map: '/map', compare: '/compare', favorites: '/favorites' };
 
 // Let Maps use the device's current location unless the user pinned an explicit start.
@@ -36,8 +36,8 @@ function position(query) {
 export function readRoute({ pathname, searchParams }, parent) {
   const view = Object.hasOwn(views, parent) ? parent : 'list';
   if (pathname === '/search') return { view, panel: 'search' };
+  if (pathname === '/search/map') return { view, panel: 'start' };
   if (pathname === '/info') return { view, panel: 'info' };
-  if (pathname === '/compare/start') return { view: 'compare', panel: 'start' };
   if (pathname === '/compare') return { view: 'compare' };
   if (pathname === '/favorites') return { view: 'favorites' };
   const map = pathname === '/map';

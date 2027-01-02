@@ -5,7 +5,7 @@ import { $, el, icon } from './dom.js';
 import { createHistoryLoader } from './history.js';
 import { createHours, hoursContent } from './hours.js';
 import { createMap, createStartMap } from './map.js';
-import { currentPosition, HERE, LAST_SEEN, MAP_START, moved, POOR_ACCURACY, restoreLocation } from './position.js';
+import { addressLabel, currentPosition, HERE, LAST_SEEN, MAP_START, moved, POOR_ACCURACY, restoreLocation } from './position.js';
 import { readRoute, stationLink, views } from './routes.js';
 import { asOf, brandOf, comparePrices, countryOf, distanceKm, FUELS, FUELS_BY_COUNTRY, MAX_PLACES, REACH, sortStations, supports, tidy } from './stations.js';
 import { pullToClose, pullToRefresh } from './touch.js';
@@ -22,7 +22,7 @@ const SAVED_AREA = 0.2; // Kilometers for matching a favorite, independent of th
 const MAP_CENTER = 'Kartenausschnitt';
 const TITLES = {
   list: 'Übersicht', map: 'Karte', compare: 'Clever tanken', favorites: 'Favoriten',
-  search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte', start: 'Startpunkt wählen',
+  search: 'Ort suchen', info: 'Hinweise', station: 'Tankstelle', pin: 'Karte', start: 'Auf Karte auswählen',
 };
 // The map sits next to the list above this breakpoint. See style.css.
 const wide = matchMedia('(min-width: 921px)');
@@ -73,8 +73,10 @@ let placeId = 0;
 let waiting = settings.followLocation;
 // Accuracy belongs to the current fix only. Never restore it with a saved location.
 let lastFix = null;
-let gpsAddress = null;
+let placeAddress = null;
+let lookingUp = null;
 let startMap;
+let pendingPoint = null;
 // The map highlights the cheapest station until the user picks one.
 let selected = null;
 
@@ -135,35 +137,32 @@ function renderFilters() {
   $('warning').hidden = !result?.warning;
 }
 
-// Keep the GPS mode and routing coordinates independent of the displayed address.
-function showAddress() {
-  if (!lastFix || !gpsAddress?.street || view === 'favorites') return;
-  const { street, houseNumber } = gpsAddress;
-  const precise = lastFix.accuracy != null && lastFix.accuracy <= POOR_ACCURACY;
-  const label = $('title').querySelector('span');
-  label.className = 'gps-address';
-  label.textContent = precise && houseNumber ? street + ' ' + houseNumber : street;
-}
-
 async function lookupAddress(place) {
+  if (placeAddress || lookingUp === place || (!lastFix && !place.pinned)) return;
+  lookingUp = place;
   const point = { lat: +place.lat.toFixed(5), lng: +place.lng.toFixed(5) };
   const result = await api('address', {}, 'POST', point).catch(() => null);
-  // A slow lookup may finish after another position, a pinned start or a manual search.
-  if (place !== settings.place || !lastFix) return;
-  gpsAddress = result;
-  showAddress();
+  // Ignore responses for a previous search or a GPS fix that is no longer active.
+  if (lookingUp !== place) return;
+  lookingUp = null;
+  if (place !== settings.place || (!lastFix && !place.pinned)) return;
+  placeAddress = result;
+  if (view !== 'favorites') renderHead(data[source()]);
 }
 
 function renderHead(result) {
   const saved = savedPlace();
-  const place = settings.followLocation ? settings.place : saved ?? settings.place;
-  const name = waiting ? HERE : place.name;
+  const savedName = !settings.followLocation && saved?.name;
+  const address = view === 'favorites' ? '' : addressLabel(placeAddress, settings.place, lastFix);
+  const name = waiting ? HERE : savedName || address || settings.place.name;
   $('title').replaceChildren(
     view === 'favorites'
       ? 'Favoriten'
-      : el('a', { href: '/search', 'data-route': '', 'aria-haspopup': 'dialog' }, el('span', {}, name), icon('down')),
+      : el('a', { href: '/search', 'data-route': '', 'aria-haspopup': 'dialog' },
+        el('span', { class: name === address ? 'place-address' : '' }, name), icon('down')),
   );
-  showAddress();
+  $('saved-address').hidden = !address || name === address;
+  $('saved-address').textContent = address;
   $('save-place').hidden = waiting || view === 'favorites';
   $('save-place').classList.toggle('saved', Boolean(saved));
   $('save-place').title = saved ? 'Gemerkter Ort' : 'Ort merken';
@@ -176,9 +175,6 @@ function renderHead(result) {
   $('accuracy').classList.toggle('poor', poor);
   $('accuracy').textContent = !live ? '' : accuracy == null ? 'Genauigkeit unbekannt'
     : (poor ? 'Ungenaue Ortung' : 'Genauigkeit') + ' ± ' + accuracy.toLocaleString('de-DE') + ' m';
-  $('start-link').hidden = view !== 'compare' || waiting;
-  $('start-link').querySelector('span').textContent = settings.place.pinned ? 'Startpunkt ändern' : 'Startpunkt wählen';
-  if (route.panel === 'start' && !waiting && !$('start-dialog').open) openStartDialog();
   $('demo').hidden = !result?.demo;
   $('radius').querySelector('span').textContent = `${currentRadius()} km`;
   $('radius').querySelector('select').value = currentRadius();
@@ -189,6 +185,7 @@ function renderHead(result) {
 // Show saved places in the location picker and their cheapest prices in Favorites.
 function renderPlaces() {
   const choose = (place) => () => setPlace(place);
+  $('saved-options').hidden = !savedPlaces.length;
   $('saved-places').replaceChildren(...savedPlaces.map((place) => placeItem('star', place.name, null, choose(place))));
 
   $('places-area').hidden = view !== 'favorites' || !savedPlaces.length;
@@ -364,6 +361,12 @@ function showRoute() {
   const before = view;
   route = readRoute(new URL(location.href), history.state?.view);
   view = visibleView();
+  // Confirm from the parent search entry so Back does not reopen it after picking a point.
+  if (pendingPoint) {
+    const point = pendingPoint;
+    pendingPoint = null;
+    if (route.panel === 'search') return setPlace(point);
+  }
   if (before !== view) {
     if (before !== 'map') scroll[before] = scrollY;
     if (view === 'favorites') {
@@ -384,6 +387,7 @@ function showRoute() {
     if (Date.now() - (result?.time ?? 0) > MAX_AGE || (result?.coverage?.more && !result.extending)) refresh();
   }
   if (route.panel === 'search') openPlaceDialog();
+  if (route.panel === 'start') openStartDialog();
   if (route.panel === 'info') $('info-dialog').showModal();
 }
 
@@ -466,10 +470,11 @@ function openSaveDialog() {
     return;
   }
   const place = saved ?? { ...settings.place, radius: settings.radius };
-  // Use the nearest station to suggest a name for this place.
+  // Suggest the pinned address, falling back to the town of the nearest station.
   const [nearest] = sortStations(stations(), fuel, 'distance');
+  const suggestion = (place.pinned && addressLabel(placeAddress, place, lastFix)) || tidy(nearest?.place);
   $('save-title').textContent = saved ? 'Gemerkter Ort' : 'Ort merken';
-  $('save-name').value = [HERE, LAST_SEEN, MAP_CENTER, MAP_START].includes(place.name) ? tidy(nearest?.place) : place.name;
+  $('save-name').value = !saved && [HERE, LAST_SEEN, MAP_CENTER, MAP_START].includes(place.name) ? suggestion : place.name;
   $('save-button').textContent = saved ? 'Umbenennen' : 'Merken';
   $('save-form').onsubmit = (event) => {
     event.preventDefault();
@@ -623,6 +628,7 @@ async function fetchFavorites() {
 
 async function refresh() {
   if (waiting && source() === 'list') return;
+  lookupAddress(settings.place);
   const id = ++requestId;
   const target = source();
   $('refresh').disabled = true;
@@ -756,7 +762,7 @@ function searchAgain() {
 
 function changePlace(place, followLocation = false) {
   stopLocating();
-  gpsAddress = null;
+  placeAddress = null;
   if (!followLocation) lastFix = null;
   listFilters = null;
   country = '';
@@ -777,6 +783,8 @@ function setPlace(place, followLocation = false) {
     }
   }
   clearSelection();
+  $('query').value = '';
+  $('places').replaceChildren();
   $('place-dialog').close();
   $('start-dialog').close();
   changePlace(place, followLocation);
@@ -804,7 +812,7 @@ function stopLocating() {
 function stayPut() {
   stopLocating();
   lastFix = null;
-  gpsAddress = null;
+  placeAddress = null;
   if (settings.place.name === HERE) settings.place = { ...settings.place, name: LAST_SEEN };
   render();
   refresh();
@@ -833,7 +841,6 @@ async function follow(asked) {
     renderHead(data[source()]);
     refresh();
   }
-  if (!gpsAddress) lookupAddress(settings.place);
 }
 
 // In GPS mode, refresh the device location along with prices.
@@ -852,11 +859,7 @@ async function searchPlace(event) {
   $('places').replaceChildren(
     ...places.map((place) => {
       const [name, ...rest] = place.name.split(', ');
-      return placeItem('pin', name, rest.join(', '), () => {
-        $('query').value = '';
-        $('places').replaceChildren();
-        setPlace({ ...place, name });
-      });
+      return placeItem('pin', name, rest.join(', '), () => setPlace({ ...place, name }));
     }),
   );
 }
@@ -898,7 +901,11 @@ $('locate').addEventListener('click', () => follow(true));
 $('locate-here').addEventListener('click', () => follow(true));
 $('start-reset').addEventListener('click', () => startMap.reset());
 $('start-confirm').addEventListener('click', () => {
-  setPlace({ name: MAP_START, pinned: true, ...startMap.center() });
+  const point = { name: MAP_START, pinned: true, ...startMap.center() };
+  if (history.state?.from !== '/search') return setPlace(point);
+  pendingPoint = point;
+  $('start-confirm').disabled = true;
+  history.back();
 });
 $('start-dialog').addEventListener('close', () => {
   if ($('start-dialog').open) return;
