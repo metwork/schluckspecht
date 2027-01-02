@@ -75,6 +75,19 @@ test('eine dritte Station kann gewinnen oder als kürzere Alternative bis 30 Cen
   assert.equal(make(44).alternative.station, runnerUp);
 });
 
+test('nur ein eindeutiger und bestätigter Sieger bei jeder Tankmenge erhält die Kurzfassung', () => {
+  const sameRoute = () => routes[1];
+  const clear = rank(20, [avia, jet], sameRoute);
+  assert.equal(volumeLeaders(clear).winner, avia);
+  assert.equal(volumeLeaders(clear, true).winner, null);
+  assert.equal(volumeLeaders(rank(20)).winner, null);
+  const tie = rank(20, [avia, { ...jet, e10: avia.e10 }], sameRoute);
+  assert.equal(volumeLeaders(tie).winner, null);
+  const missing = rank(20, [avia, jet], (s) => s === jet ? routes[1] : null);
+  assert.equal(volumeLeaders(missing).winner, null);
+  assert.equal(volumeLeaders(rank(20, [avia], () => null)).winner, null);
+});
+
 test('Tankmengen decken alle 51 Literwerte ab, inklusive des einzelnen Gleichstands', () => {
   const { bands, needed } = volumeLeaders(rank(30));
   assert.deepEqual(bands, [

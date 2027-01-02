@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assess, eligible } from '../public/advice.js';
+import { assess, eligible, listComparison } from '../public/advice.js';
 import { RANGES, sections, timeFrame } from '../public/history.js';
 
 const HOUR = 3_600_000;
@@ -26,6 +26,15 @@ test('Tipps nur für aktuelle Preise geöffneter deutscher Stationen, auch für 
     { time: now - 600_000 }, { time: undefined }, { diesel: null }, { diesel: 0 },
   ]) assert.equal(eligible({ ...station, ...changes }, 'diesel', now), false);
   assert.equal(eligible(station, 'super95', now), false);
+});
+
+test('Listenschnitt und zeitlicher Verlauf können in unterschiedliche Richtungen zeigen', () => {
+  const result = assess(history([23, 0, 1.939], [0, 0, 1.949]), 1.949);
+  assert.equal(result.difference, 0.01);
+  assert.equal(result.action, 'neutral');
+  assert.match(listComparison(1.949, 1.982), /3,3 ct\/l unter dem Schnitt/);
+  assert.equal(listComparison(1.949, 1.949), '');
+  assert.equal(listComparison(1.949, null), '');
 });
 
 test('der Tagesvergleich gewichtet nach Dauer und lässt frühere Lücken aus', () => {

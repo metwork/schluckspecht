@@ -46,27 +46,37 @@ export function assess({ sections, to }, price) {
 
 const titles = { now: 'Jetzt tanken', wait: 'Eher abwarten', neutral: 'Bei Bedarf tanken' };
 
-function explain({ action, difference, change, hours, average }, fuel, history) {
+// Compare the station with the current list separately from its own historical average.
+export function listComparison(price, average) {
+  if (average == null) return '';
+  const saving = Math.round((average - price) * 1000) / 1000;
+  return saving > 0 ? `Der Preis liegt ${cents(saving)}/l unter dem Schnitt der geöffneten Tankstellen in der Liste.` : '';
+}
+
+function explain({ action, difference, change, hours, average }, fuel, history, overview) {
+  const summary = (title, text) => el('summary', { class: overview ? 'bubble' : null },
+    el('span', {}, el('strong', {}, title), el('small', {}, text)), icon('down'));
+  const comparison = overview && listComparison(overview.best[fuel], overview.average);
   if (action === 'pending') {
     return [
-      el('summary', {}, 'Tanktipp · Noch zu wenig Preisdaten', icon('down')),
-      el('div', {}, 'Für einen Tipp brauchen wir zwei Stunden durchgehenden Preisverlauf. Rund um Orte, die du mit dem Stern merkst, ruft Schluckspecht alle 15 Minuten die Preise ab.'),
+      summary('Noch kein Tipp', 'Zu wenig Preisdaten'),
+      el('div', {}, 'Für einen Tipp brauchen wir zwei Stunden durchgehenden Preisverlauf. Rund um Orte, die du mit dem Stern merkst, ruft Schluckspecht alle 15 Minuten die Preise ab. ', comparison),
     ];
   }
-  const comparison = difference === 0 ? 'Genau im' : `${cents(Math.abs(difference))}/l ${difference < 0 ? 'unter dem' : 'über dem'}`;
+  const delta = difference === 0 ? 'Genau im' : `${cents(Math.abs(difference))}/l ${difference < 0 ? 'unter dem' : 'über dem'}`;
   const movement = change === 0 ? 'genauso viel wie' : `${cents(Math.abs(change))}/l ${change < 0 ? 'weniger' : 'mehr'} als`;
-  const description = `${FUELS[fuel]} kostet hier ${movement} vor einer Stunde. `
-    + `In den letzten ${hours} Stunden lag der Preis an dieser Tankstelle im Schnitt bei ${priceText(average)} €/l. `
-    + 'Wann sich der Preis wieder ändert, ist offen.';
+  const description = `${FUELS[fuel]} kostet hier ${movement} vor einer Stunde. `;
+  const trend = overview && el('div', { class: 'advice-history' },
+    el('span', {}, el('strong', {}, `Preise der letzten ${hours} Stunden`), el('small', {}, `Ø ${priceText(average)} €/l an dieser Station`)),
+    trendLine(history, hours * HOUR));
   return [
-    el('summary', {},
-      el('span', {}, el('strong', {}, titles[action]), el('small', {}, `${comparison} ${hours}-h-Schnitt`)),
-      history && trendLine(history, hours * HOUR), icon('down')),
-    el('div', {}, description),
+    summary(titles[action], `${delta} ${hours}-h-${overview ? 'Ø' : 'Schnitt'}`),
+    el('div', {}, trend, description, overview ? comparison :
+      `In den letzten ${hours} Stunden lag der Preis an dieser Tankstelle im Schnitt bei ${priceText(average)} €/l. Wann sich der Preis wieder ändert, ist offen.`),
   ];
 }
 
-export function advice(s, fuel, load, withTrend = false) {
+export function advice(s, fuel, load, overview) {
   if (!eligible(s, fuel, Date.now())) return null;
   const node = el('details', { class: 'advice', 'aria-label': 'Tanktipp', 'data-until': s.time + MAX_AGE });
   load({ id: s.id, fuel, range: 'day' }, s.time).then((history) => {
@@ -74,7 +84,7 @@ export function advice(s, fuel, load, withTrend = false) {
     const result = assess(history, s[fuel]);
     if (!result) return;
     node.dataset.action = result.action;
-    node.append(...explain(result, fuel, withTrend && history));
+    node.append(...explain(result, fuel, history, overview));
   }).catch(() => {
     // Advice is optional. Keep current prices visible if the history request fails.
   });

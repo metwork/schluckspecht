@@ -261,7 +261,7 @@ function render() {
   $('hero').classList.toggle('waiting', waiting && view !== 'favorites');
   $('hero-title').textContent = title;
   $('hero-body').replaceChildren(...content);
-  const tip = !calculating && best && advice(best, fuel, loadHistory, true);
+  const tip = !calculating && best && advice(best, fuel, loadHistory, compared);
   $('hero-advice').replaceChildren(...(tip ? [tip] : []));
 
   if (calculating) return;

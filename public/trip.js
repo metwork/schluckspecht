@@ -54,7 +54,7 @@ export function rankTrips(list, fuel, settings, routeFor) {
 }
 
 // Reuse the same driving costs across the entire slider. Keep all tied leaders in each interval.
-export function volumeLeaders({ ranked, unranked }) {
+export function volumeLeaders({ ranked, unranked }, extending = false) {
   const bands = [];
   const needed = new Set();
   for (let liters = MIN_LITERS; liters <= MAX_LITERS; liters++) {
@@ -68,7 +68,7 @@ export function volumeLeaders({ ranked, unranked }) {
       }
       if (total === minimum) leaders.push(row.station);
     }
-    let uncertain = false;
+    let uncertain = extending;
     for (const row of unranked) {
       if (fillCost(row.price, liters) > minimum) continue;
       uncertain = true;
@@ -80,7 +80,10 @@ export function volumeLeaders({ ranked, unranked }) {
       last.end = liters;
     } else bands.push({ start: liters, end: liters, leaders, uncertain });
   }
-  return { bands, needed };
+  // Only collapse the entire range when no outstanding station can win or tie.
+  const [first] = bands;
+  const winner = bands.length === 1 && !first.uncertain && first.leaders.length === 1 ? first.leaders[0] : null;
+  return { bands, needed, winner };
 }
 
 // Interleave low posted prices and nearby stations to get a useful upper bound quickly.

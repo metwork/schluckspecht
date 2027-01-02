@@ -89,21 +89,30 @@ function explanation(row, best, liters) {
     line(fillLabel(row, liters), row.fill), line(driveLabel(row), row.drive), el('p', {}, note));
 }
 
-function showPeriods({ bands }, liters, extending, select) {
+function showPeriods({ bands, winner }, liters, select) {
   const periods = $('trip-periods');
+  $('trip-leader').hidden = !winner;
+  $('trip-ranges').hidden = !!winner || !bands[0].leaders.length;
+  if (winner) {
+    $('trip-leader').replaceChildren(icon('bulb'), el('span', { title: fullName(winner) },
+      el('strong', {}, name(winner)), ' ist bei jeder Tankmenge am günstigsten.'));
+  }
+  if ($('trip-ranges').hidden) {
+    periods.replaceChildren();
+    return;
+  }
+  $('trip-period-note').hidden = !bands.some((band) => band.uncertain);
   const focused = [...periods.children].indexOf(document.activeElement);
   periods.replaceChildren(...bands.map(({ start, end, leaders, uncertain }) => {
     const amount = Math.max(start, Math.min(end, liters));
     const range = start + (start === end ? '' : '–' + end) + ' l';
-    const label = leaders.map(fullName).join(' / ') || 'Keine Strecke';
-    const pending = uncertain || extending;
+    const label = leaders.map(fullName).join(' / ');
     return el('button', { type: 'button', 'aria-pressed': amount === liters, title: label,
-      'aria-label': range + (pending ? ' · vorläufig' : '') + ' · ' + label, onclick: () => select(amount) },
-    el('small', {}, range, pending && icon('clock')), leaders.length > 1 ? 'Gleichauf' : leaders.length ? name(leaders[0]) : 'Offen');
+      'aria-label': range + (uncertain ? ' · vorläufig' : '') + ' · ' + label, onclick: () => select(amount) },
+    el('small', {}, range, uncertain && icon('clock')),
+    el('span', {}, leaders.length > 1 ? 'Gleichauf' : name(leaders[0]), amount === liters && icon('check')));
   }));
   periods.children[focused]?.focus({ preventScroll: true });
-  $('trip-period-note').textContent = (extending || bands.some((b) => b.uncertain) ? 'Bereiche mit Uhr sind vorläufig. ' : '')
-    + 'Tippe auf einen Bereich, um die Tankmenge anzupassen.';
 }
 
 export function createComparison({ settings, store, load }) {
@@ -174,7 +183,7 @@ export function createComparison({ settings, store, load }) {
     if (!list.length || (preview ? $('compare-link').hidden : view !== 'compare')) return;
     const rank = rankTrips(list, fuel, settings, (s) => routes.get(key(s))?.route);
     if (extending) rank.uncertain = true;
-    const periods = !preview && $('trip-ranges').open ? volumeLeaders(rank) : null;
+    const periods = !preview && $('trip-ranges').open ? volumeLeaders(rank, extending) : null;
     const canLoad = !extending && !failure && !loading && (!preview || !list.some((s) => routes.has(key(s))));
     const needed = periods?.needed ?? new Set();
     if (retry.size) for (const s of list) if (retry.has(key(s))) needed.add(s);
@@ -189,7 +198,7 @@ export function createComparison({ settings, store, load }) {
     const busy = extending || loading || targets.length > 0;
     showWinner(rank, settings.liters, busy, settings.place);
     showRows(rank, busy);
-    if (periods) showPeriods(periods, settings.liters, extending, selectLiters);
+    if (periods) showPeriods(periods, settings.liters, selectLiters);
     $('trip-formula').textContent = 'Wir addieren zur Tankfüllung die Spritkosten für Hin- und Rückfahrt ab dem gewählten Suchort. '
       + 'Für alle Fahrten gilt derselbe Preis von ' + priceText(rank.reference) + ' €/l für ' + FUELS[fuel]
       + ' an der nach Luftlinie nächsten geöffneten Station mit Preis. Wir runden beide Beträge einzeln auf Cent. '
