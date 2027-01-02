@@ -1,18 +1,24 @@
 import { $, el, icon, logoNode, priceNode } from './dom.js';
-import { brandOf, cityOf, FUELS, kilometers, priceText, sortStations, streetOf, supports } from './stations.js';
-import { BATCH_SIZE, breakEven, candidates, choosePair, cost, DEFAULT_TRIP, tripSettings } from './trip.js';
+import { brandOf, cityOf, FUELS, kilometers, priceText, streetOf, supports } from './stations.js';
+import { candidates, DEFAULT_TRIP, MAX_LITERS, MIN_LITERS, nextBatch, rankTrips, tripSettings, volumeLeaders } from './trip.js';
+import { routeLink } from './views.js';
 
 const DAY = 86_400_000;
+const VISIBLE = 6;
 const eur = (cents) => (cents / 100).toFixed(2).replace('.', ',') + ' €';
-const km = (meters) => kilometers(meters / 1000);
+const money = (cents) => cents < 100 ? cents + ' Cent' : eur(cents);
+const km = (meters) => meters < 100 ? meters + ' m' : kilometers(meters / 1000);
 const address = (s) => streetOf(s) || cityOf(s);
 const name = (s) => brandOf(s).name;
 const point = (s) => [+s.lat.toFixed(5), +s.lng.toFixed(5)];
 const key = (s) => point(s).join(',');
-const short = (s, other) => name(s) === name(other) ? [name(s), address(s)].filter(Boolean).join(' · ') : name(s);
+const fullName = (s) => [name(s), address(s)].filter(Boolean).join(' · ');
+const short = (s, other) => name(s) === name(other) ? fullName(s) : name(s);
+const fillLabel = (row, liters) => liters + ' l × ' + priceText(row.price) + ' €/l';
+const driveLabel = (row) => 'Fahrt · ' + km(row.meters);
 
 function stationName(s, caption) {
-  return el('span', { class: 'trip-station' }, logoNode(s),
+  return el('span', { class: 'trip-station', title: fullName(s) }, logoNode(s),
     el('span', {}, el('b', {}, name(s)), el('small', {}, [caption, address(s)].filter(Boolean).join(' · '))));
 }
 
@@ -25,281 +31,264 @@ function excluded(s, fuel) {
   return 'Kein Standort';
 }
 
-function summary([a, b], [first, second], liters) {
-  const count = 'Bei ' + liters + ' l ';
-  const other = short(b, a);
-  if (first.total == null || second.total == null) {
-    const diff = second.fill - first.fill;
-    return diff ? count + 'an der Säule ' + eur(diff) + ' günstiger als ' + other + '. Fahrtkosten offen.'
-      : 'Gleicher Literpreis wie bei ' + other + '. Fahrtkosten vergleichen.';
-  }
-  const saving = second.total - first.total;
-  if (!saving) return count + 'inklusive Fahrt gleich teuer wie ' + other + '.';
-  return count + 'inklusive Fahrt ' + eur(Math.abs(saving)) + (saving > 0 ? ' günstiger' : ' teurer') + ' als ' + other + '.';
+// Keep large lists of excluded stations out of the slider's render path.
+function showGroup(id, title, rows, renderRow) {
+  const group = $(id);
+  group.hidden = !rows.length;
+  group.querySelector('summary').replaceChildren(title, icon('down'));
+  const contents = group.querySelector('ul');
+  group.ontoggle = () => contents.replaceChildren(...(group.open ? rows.map(renderRow) : []));
+  if (group.open) group.ontoggle();
 }
 
-function threshold([a, b], [first, second], fuel) {
-  const crossing = breakEven(a[fuel], b[fuel], first.drive, second.drive);
-  if (crossing) {
-    const [far, near] = crossing.cheaper ? [b, a] : [a, b];
-    return [el('strong', {}, 'Ab ' + crossing.liters + (crossing.liters === 1 ? ' Liter ' : ' Litern ')),
-      'ist ' + short(far, near) + ' inklusive Fahrt günstiger als ' + short(near, far) + '.'];
-  }
-  if (first.drive === second.drive && a[fuel] === b[fuel]) return ['Beide Stationen kosten bei jeder Tankmenge gleich viel.'];
-  if (first.drive === second.drive) return ['Bei gleichen Fahrtkosten entscheidet der Literpreis.'];
-  if (a[fuel] === b[fuel]) return ['Bei gleichem Literpreis entscheidet die kürzere Fahrt.'];
-  return ['Die kürzere Fahrt hat auch den günstigeren Literpreis.'];
-}
-
-function showResult(pair, bills, fuel, loading) {
-  const result = $('trip-result');
-  const hint = $('threshold');
-  const [a, b] = pair;
-  const [first, second] = bills;
-  if (!b || bills.some((bill) => bill.total == null)) {
-    const title = !b ? 'Eine Station mit Preis' : loading ? 'Fahrstrecken werden berechnet …' : 'Fahrstrecke fehlt';
-    result.replaceChildren(el('strong', {}, title),
-      el('p', {}, b ? 'Für den Vergleich brauchen wir beide Fahrstrecken.' : 'Vergrößere den Umkreis oder wechsle die Sorte.'));
-    hint.hidden = true;
+function showWinner({ best, tie, uncertain, shorter, alternative }, liters, busy) {
+  const title = $('compare-title');
+  title.classList.toggle('pending', uncertain);
+  $('trip-bills').hidden = !best;
+  $('trip-alternative').hidden = !alternative;
+  if (!best) {
+    title.textContent = 'Clever tanken';
+    $('trip-result').replaceChildren(el('strong', {}, busy ? 'Berechne Fahrstrecken …' : 'Keine Fahrstrecke verfügbar'),
+      el('p', {}, 'Für den Gesamtpreis brauchen wir den Hin- und Rückweg.'));
     return;
   }
-  const saving = second.total - first.total;
-  const [winner, other] = saving > 0 ? pair : [b, a];
-  const difference = (first.meters - second.meters) * (saving > 0 ? 1 : -1);
-  result.replaceChildren(
-    el('strong', {}, saving ? 'Bei ' + short(winner, other) + ' sparst du' : 'Beide kosten je'),
-    el('b', {}, eur(saving ? Math.abs(saving) : first.total)),
-    el('p', {}, !saving ? 'Inklusive Hin- und Rückfahrt.' :
-      difference ? 'Du fährst ' + km(Math.abs(difference)) + (difference > 0 ? ' mehr' : ' weniger') + ' als zu ' + short(other, winner) + '.'
-        : 'Gleiche Strecke wie zu ' + short(other, winner) + '.'),
-  );
-  hint.hidden = false;
-  hint.replaceChildren(...threshold(pair, bills, fuel));
+  title.replaceChildren(icon(uncertain ? 'clock' : 'check'),
+    (uncertain ? 'Bisher am günstigsten' : tie ? 'Gemeinsam auf Platz 1' : 'Am günstigsten') + ' für ' + liters + ' Liter');
+  const foot = tie && best.meters < alternative.meters ? 'Gleicher Preis, kürzere Fahrt' : 'Inklusive Hin- und Rückfahrt';
+  $('trip-result').replaceChildren(stationName(best.station), el('strong', {}, eur(best.total)), el('p', {}, foot));
+  const part = (symbol, text, amount) => el('div', {}, icon(symbol),
+    el('span', {}, el('small', {}, text), el('b', {}, eur(amount))));
+  $('trip-bills').replaceChildren(part('pump', fillLabel(best, liters), best.fill),
+    el('span', { 'aria-hidden': 'true' }, '+'), part('drive', driveLabel(best), best.drive));
+
+  if (!alternative) return;
+  const delta = alternative.total - best.total;
+  const distance = best.meters - alternative.meters;
+  const other = short(alternative.station, best.station);
+  let heading = other + ' kostet ' + money(delta) + ' mehr';
+  let caption = [fullName(alternative.station), km(alternative.meters) + ' gesamt'].join(' · ');
+  if (tie) {
+    heading = other + ' kostet ebenfalls ' + eur(best.total);
+    caption = distance ? 'Zu ' + name(best.station) + ' fährst du ' + km(-distance) + ' weniger.' : 'Beide Wege sind gleich lang.';
+  } else if (shorter) {
+    heading = km(distance) + ' kürzer für ' + money(delta) + ' mehr';
+    caption = fullName(alternative.station) + ' · ' + eur(alternative.total);
+  }
+  $('trip-alternative').replaceChildren(el('span', {}, icon('route')),
+    el('span', {}, el('b', {}, heading), el('small', {}, caption)), icon('down'));
 }
 
-function showBills(pair, bills, fuel, liters) {
-  const line = (label, value, className) => el('tr', { class: className }, el('td', {}, label),
-    ...pair.map((s, i) => el('td', {}, value(s, bills[i]))));
-  const better = Math.min(...bills.map((bill) => bill.total));
-  $('trip-bills').replaceChildren(
-    line('Literpreis', (s) => priceNode(s[fuel])),
-    line(liters + ' Liter', (s, bill) => eur(bill.fill)),
-    line('Hin & zurück', (s, bill) => bill.meters == null ? '–' : km(bill.meters)),
-    line('Fahrtkosten', (s, bill) => bill.drive == null ? '–' : '+ ' + eur(bill.drive)),
-    line('Gesamt', (s, bill) => bill.total == null ? '–' :
-      el('b', { class: bills.length === 2 && bill.total === better && bills[0].total !== bills[1].total ? 'winner' : null }, eur(bill.total)), 'trip-total'),
-  );
+function explanation(row, best, liters) {
+  const line = (label, amount) => el('div', {}, label, el('b', {}, eur(amount)));
+  const diff = (n) => n === 0 ? 'gleich viel' : money(Math.abs(n)) + (n > 0 ? ' mehr' : ' weniger');
+  const note = row === best ? 'Günstigste berechnete Tankfüllung inklusive Hin- und Rückfahrt.'
+    : 'Gegenüber ' + short(best.station, row.station) + ' zahlst du an der Säule ' + diff(row.fill - best.fill)
+      + ' und für die Fahrt ' + diff(row.drive - best.drive) + '.';
+  return el('div', { class: 'trip-explainer' }, el('strong', {}, fullName(row.station)),
+    line(fillLabel(row, liters), row.fill), line(driveLabel(row), row.drive), el('p', {}, note), routeLink(row.station));
 }
 
-// Keep the comparison independent of the map and its station selection.
+function showPeriods({ bands }, liters, extending, select) {
+  const periods = $('trip-periods');
+  const focused = [...periods.children].indexOf(document.activeElement);
+  periods.replaceChildren(...bands.map(({ start, end, leaders, uncertain }) => {
+    const amount = Math.max(start, Math.min(end, liters));
+    const range = start + (start === end ? '' : '–' + end) + ' l';
+    const label = leaders.map(fullName).join(' / ') || 'Keine Strecke';
+    const pending = uncertain || extending;
+    return el('button', { type: 'button', 'aria-pressed': amount === liters, title: label,
+      'aria-label': range + (pending ? ' · vorläufig' : '') + ' · ' + label, onclick: () => select(amount) },
+    el('small', {}, range, pending && icon('clock')), leaders.length > 1 ? 'Gleichauf' : leaders.length ? name(leaders[0]) : 'Offen');
+  }));
+  periods.children[focused]?.focus({ preventScroll: true });
+  $('trip-period-note').textContent = (extending || bands.some((b) => b.uncertain) ? 'Bereiche mit Uhr sind vorläufig. ' : '')
+    + 'Tippe auf einen Bereich, um die Tankmenge anzupassen.';
+}
+
 export function createComparison({ settings, store, load }) {
   Object.assign(settings, tripSettings(settings));
-  let sort = ['total', 'price', 'distance'].includes(settings.tripSort) ? settings.tripSort : 'total';
-  let origin, view, list, fuel, reference, timer, frame;
+  let origin, view, fuel, extending, timer, expanded;
   let routes = new Map();
-  let selected = [];
+  const retry = new Set();
+  let list = [];
   let loading = false;
   let failure = '';
-  let failed = [];
-  const trip = (s) => routes.get(key(s))?.route;
-  const bill = (s) => cost(s[fuel], trip(s), settings, reference);
-  const pair = () => choosePair(list, view === 'compare' ? selected : []).filter(Boolean);
+  let showAll = false;
 
-  function picker(s, index) {
-    const cell = $(index ? 'choice-b' : 'choice-a');
-    if (!s) {
-      cell.replaceChildren();
-      return;
-    }
-    const select = el('select', { 'aria-label': 'Tankstelle ' + (index ? 'B' : 'A') + ' wählen' },
-      ...list.map((station) => el('option', { value: station.id },
-        [name(station), address(station), cityOf(station), priceText(station[fuel]) + ' €/l'].filter(Boolean).join(' · '))));
-    select.value = s.id;
-    select.onchange = () => {
-      changePair(index, select.value);
-      cell.querySelector('select').focus({ preventScroll: true });
-    };
-    cell.replaceChildren(el('label', { class: 'trip-choice' }, logoNode(s), el('span', {}, name(s)), icon('down'), select),
-      el('small', { title: address(s) }, address(s)));
-  }
-
-  function changePair(index, id) {
-    const ids = pair().map((s) => s.id);
-    if (ids[1 - index] === id) ids.reverse();
-    else ids[index] = id;
-    selected = ids;
-    failure = '';
-    failed = [];
-    display(true);
-    schedule();
-  }
-
-  function stationList(chosen) {
-    const rows = list.map((s) => ({ s, ...bill(s) }));
-    if (sort === 'distance') rows.sort((a, b) => (a.meters ?? Infinity) - (b.meters ?? Infinity) || a.s.distance - b.s.distance);
-    if (sort === 'total') rows.sort((a, b) => (a.total ?? Infinity) - (b.total ?? Infinity));
-    const known = rows.filter((s) => s.total != null);
-    $('trip-count').textContent = list.length === 1 ? '1 Tankstelle' : list.length + ' Tankstellen';
-    $('trip-note').textContent = (list.length > 1 ? 'Wähle die zweite Tankstelle aus der Liste. ' : '')
-      + known.length + ' von ' + list.length + ' mit Fahrstrecke.';
-    const current = new Map(chosen.map((s, i) => [s.id, i ? 'B' : 'A']));
-    const totals = chosen.map((s) => bill(s).total);
-    const winner = totals.length === 2 && totals[0] !== totals[1] ? Math.min(...totals) : null;
-    $('trip-rows').replaceChildren(...rows.map(({ s, meters, total }) => {
-      const label = current.get(s.id);
-      const caption = meters == null ? kilometers(s.distance) + ' Luftlinie' : km(meters) + ' gesamt';
-      const text = total == null ? (routes.has(key(s)) ? 'Kein Weg' : '–') : eur(total);
-      const costNode = el('span', { class: 'trip-cost' }, text, label && el('small', {}, 'Station ' + label));
-      return el('li', {}, el('button', {
-        type: 'button', class: label && total === winner ? 'trip-line winner' : 'trip-line',
-        'data-choice': label, 'data-id': s.id, disabled: label ? '' : null,
-      }, stationName(s, caption), priceNode(s[fuel]), costNode));
+  function showRows(rank, busy) {
+    const { ranked, unranked, best, uncertain, tie, alternative } = rank;
+    const count = $('trip-count');
+    count.classList.toggle('pending', !!unranked.length || extending);
+    count.replaceChildren(icon(unranked.length || extending ? 'clock' : 'check'),
+      ranked.length + ' von ' + list.length + (list.length === 1 ? ' Strecke' : ' Strecken'));
+    let note = 'Aufpreis gegenüber Platz 1 · Tippe auf eine Zeile für die Rechnung.';
+    if (busy) note = uncertain ? 'Die Rangliste ist vorläufig. Wir prüfen weitere Strecken.' : 'Platz 1 steht fest. Wir prüfen weitere Strecken.';
+    else if (uncertain) note = best ? 'Fahrstrecken fehlen. Platz 1 kann sich noch ändern.' : 'Ohne vollständige Fahrtstrecken ist keine Rangliste möglich.';
+    else if (unranked.length) note = 'Stationen ohne Fahrstrecke sind schon ohne Fahrt teurer als Platz 1.';
+    $('trip-note').textContent = note;
+    const rows = $('trip-rows');
+    const focused = rows.contains(document.activeElement) && document.activeElement.closest('li')?.dataset.id;
+    let place = 0;
+    const visible = showAll ? ranked : ranked.slice(0, VISIBLE);
+    rows.replaceChildren(...visible.map((row, i) => {
+      if (!i || row.total !== ranked[i - 1].total) place = i + 1;
+      const first = row.total === best.total;
+      const label = first ? (uncertain ? 'Bisher vorn' : tie ? 'Gleichauf' : 'Günstigste') : '+' + eur(row.total - best.total);
+      const open = expanded === row.station.id;
+      const control = el('button', { class: 'trip-line', type: 'button', 'aria-expanded': open,
+        'aria-controls': 'bill-' + i, onclick: () => {
+          expanded = open ? undefined : row.station.id;
+          showRows(rank, busy);
+        } }, el('span', { class: 'trip-place' }, place), stationName(row.station, km(row.meters)), priceNode(row.price),
+      el('span', { class: 'trip-cost' }, el('b', {}, eur(row.total)), el('small', {}, label)), icon('down'));
+      const detail = el('div', { id: 'bill-' + i, hidden: open ? null : '' }, open && explanation(row, best, settings.liters));
+      return el('li', { class: first ? 'first' : null, 'data-id': row.station.id }, control, detail);
     }));
-    $('trip-more').hidden = !list.some((s) => !routes.has(key(s))) || Boolean(failure);
-    $('trip-more').disabled = loading;
-    $('trip-more').textContent = loading ? 'Berechne Fahrstrecken …' : 'Weitere Strecken berechnen';
+    const findRow = (id) => [...rows.children].find((item) => item.dataset.id === id)?.firstElementChild;
+    if (focused) findRow(focused)?.focus({ preventScroll: true });
+    $('trip-alternative').onclick = () => {
+      if (!alternative) return;
+      expanded = alternative.station.id;
+      if (!visible.includes(alternative)) showAll = true;
+      display();
+      const target = findRow(expanded);
+      target.focus({ preventScroll: true });
+      target.parentElement.scrollIntoView({ block: 'center' });
+    };
+    const more = $('trip-all');
+    more.hidden = !ranked.length || (ranked.length <= VISIBLE && (list.length <= VISIBLE || unranked.every((row) => row.attempted)));
+    more.setAttribute('aria-expanded', showAll);
+    more.replaceChildren(showAll ? 'Weniger anzeigen' : 'Alle ' + list.length + ' Stationen anzeigen', icon('down'));
+    const n = unranked.length;
+    showGroup('trip-missing', n + (n === 1 ? ' Station' : ' Stationen') + ' ohne Fahrstrecke', unranked,
+      (row) => el('li', {}, stationName(row.station, priceText(row.price) + ' €/l'),
+        el('small', {}, row.attempted ? 'Keine Route' : best && row.fill > best.total ? 'Schon ohne Fahrt teurer' : 'Strecke offen')));
   }
 
-  function display(rebuild = false) {
-    if (!list?.length || (view !== 'compare' && view !== 'list')) return;
-    const chosen = pair();
-    const bills = chosen.map(bill);
-    if (view === 'list') {
-      if (chosen.length === 2) $('compare-hint').textContent = summary(chosen, bills, settings.liters);
+  function display() {
+    clearTimeout(timer);
+    const preview = view === 'list';
+    if (!list.length || (preview ? $('compare-link').hidden : view !== 'compare')) return;
+    const rank = rankTrips(list, fuel, settings, (s) => routes.get(key(s))?.route);
+    if (extending) rank.uncertain = true;
+    const periods = !preview && $('trip-ranges').open ? volumeLeaders(rank) : null;
+    const canLoad = !extending && !failure && !loading && (!preview || !list.some((s) => routes.has(key(s))));
+    const needed = periods?.needed ?? new Set();
+    if (retry.size) for (const s of list) if (retry.has(key(s))) needed.add(s);
+    const targets = canLoad ? nextBatch(rank, { preview, top: VISIBLE, all: showAll, needed }) : [];
+    if (targets.length) timer = setTimeout(() => fetchRoutes(targets), 180);
+    if (preview) {
+      $('compare-hint').textContent = settings.liters + ' l mit Fahrt · ' + (rank.best
+        ? (rank.uncertain ? 'Bisher ' : '') + name(rank.best.station) + ' für ' + eur(rank.best.total)
+        : 'Gesamtkosten ansehen');
       return;
     }
-    $('amount').textContent = settings.liters + ' l';
-    $('liters').setAttribute('aria-valuetext', settings.liters + ' Liter');
-    if (rebuild) {
-      picker(chosen[0], 0);
-      picker(chosen[1], 1);
-    }
-    const pending = chosen.some((s) => !routes.has(key(s))) && !failure;
-    showResult(chosen, bills, fuel, pending);
-    showBills(chosen, bills, fuel, settings.liters);
-    // Keep the slider responsive even in dense cities.
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => stationList(chosen));
-    $('trip-formula').textContent = 'Wir rechnen ab dem gewählten Suchort mit Hin- und Rückweg auf der Straße. '
-      + 'Für beide Fahrten bewerten wir den verbrauchten Kraftstoff mit ' + priceText(reference)
-      + ' €/l, dem Preis der nach Luftlinie nächsten geöffneten Station mit Preis für ' + FUELS[fuel]
-      + '. Tankfüllung und Fahrtkosten runden wir einzeln auf Cent. Zeit und Verschleiß bleiben außen vor.';
-    const missing = chosen.filter((s) => routes.has(key(s)) && !trip(s));
-    const warning = failure || (missing.length ? 'Für mindestens eine Station fehlt eine befahrbare Route.' : '');
-    $('trip-error').hidden = !warning || loading;
+    const busy = extending || loading || targets.length > 0;
+    showWinner(rank, settings.liters, busy);
+    showRows(rank, busy);
+    if (periods) showPeriods(periods, settings.liters, extending, selectLiters);
+    $('trip-formula').textContent = 'Wir addieren zur Tankfüllung die Spritkosten für Hin- und Rückfahrt ab dem gewählten Suchort. '
+      + 'Für alle Fahrten gilt derselbe Preis von ' + priceText(rank.reference) + ' €/l für ' + FUELS[fuel]
+      + ' an der nach Luftlinie nächsten geöffneten Station mit Preis. Wir runden beide Beträge einzeln auf Cent. '
+      + 'Zeit, Maut und Verschleiß bleiben außen vor. Bei Gleichstand steht die kürzere Fahrt zuerst.';
+    const missing = rank.unranked.filter((row) => row.attempted);
+    const warning = failure || (missing.length ? 'Für einzelne Stationen fehlt eine befahrbare Route.' : '');
+    $('trip-error').hidden = !warning || busy;
     if (warning) $('trip-error').replaceChildren(warning, el('button', {
       type: 'button', class: 'ghost', onclick: () => {
-        for (const s of missing) routes.delete(key(s));
-        schedule(failed);
+        for (const { station } of missing) {
+          routes.delete(key(station));
+          retry.add(key(station));
+        }
+        failure = '';
+        display();
       },
     }, 'Erneut versuchen'));
   }
 
-  // Load a small matrix on demand. Prioritize both selections, then low prices and short distances.
-  function schedule(extra = []) {
-    clearTimeout(timer);
-    if ((view !== 'list' && view !== 'compare') || !list.length) return;
-    const targets = [...new Set([...pair(), ...extra])].filter((s) => !routes.has(key(s))).slice(0, BATCH_SIZE);
-    if (!targets.length || loading) return;
+  // Cache by destination for the current origin. A late response cannot overwrite a new origin.
+  async function fetchRoutes(targets) {
     const cache = routes;
-    timer = setTimeout(async () => {
-      loading = true;
-      failure = '';
-      display();
-      try {
-        const { trips } = await load({ origin, destinations: targets.map(point) });
-        if (cache !== routes) return;
-        targets.forEach((s, i) => cache.set(key(s), { route: trips[i], time: Date.now() }));
-        failed = [];
-      } catch (error) {
-        if (cache !== routes) return;
-        failure = error.message;
-        failed = targets;
-      } finally {
-        if (cache === routes) {
-          loading = false;
-          display();
-          if (!failure) schedule();
-        }
+    const unique = new Map(targets.map((s) => [key(s), point(s)]));
+    loading = true;
+    try {
+      const { trips } = await load({ origin, destinations: [...unique.values()] });
+      if (cache !== routes) return;
+      [...unique.keys()].forEach((k, i) => {
+        cache.set(k, { route: trips[i] ?? null, time: Date.now() });
+        retry.delete(k);
+      });
+    } catch (error) {
+      if (cache === routes && list.some((s) => unique.has(key(s)))) failure = error.message;
+    } finally {
+      if (cache === routes) {
+        loading = false;
+        display();
       }
-    }, 180);
+    }
   }
 
-  function resetPair() { selected = []; }
-
   function show(state) {
-    clearTimeout(timer);
-    cancelAnimationFrame(frame);
-    view = state.view;
-    fuel = state.fuel;
     const start = [+state.place.lat.toFixed(3), +state.place.lng.toFixed(3)];
     if (String(start) !== String(origin)) {
       origin = start;
       routes = new Map();
+      retry.clear();
       loading = false;
-      resetPair();
+      failure = '';
+      expanded = undefined;
+      showAll = false;
     }
+    if (fuel !== state.fuel || view !== state.view || !list.length) failure = '';
+    view = state.view;
+    fuel = state.fuel;
+    extending = !!state.extending;
     for (const [k, item] of routes) if (Date.now() - item.time >= DAY) routes.delete(k);
-    const calculating = view === 'compare';
-    if (!calculating && view !== 'list') {
-      $('comparison').hidden = $('compare-link').hidden = true;
-      return;
-    }
-    list = candidates(state.all, fuel);
-    $('comparison').hidden = !calculating || !list.length;
-    $('compare-link').hidden = view !== 'list' || list.length < 2 || list[0]?.id !== state.best?.id;
-    if (!list.length) return;
-    const nearest = sortStations(list, fuel, 'distance');
-    reference = nearest[0][fuel];
-    failure = '';
-    failed = [];
-    if (calculating) {
+    list = view === 'compare' || view === 'list' ? candidates(state.all, fuel) : [];
+    $('comparison').hidden = view !== 'compare' || !list.length;
+    $('compare-link').hidden = view !== 'list' || !list.length || !state.best;
+    if (!$('comparison').hidden) {
       const included = new Set(list);
       const rest = state.all.filter((s) => !included.has(s));
-      const group = $('trip-excluded');
-      group.hidden = !rest.length;
-      group.querySelector('summary').textContent = rest.length + ' weitere außerhalb des Vergleichs';
-      group.querySelector('ul').replaceChildren(...rest.map((s) => el('li', {},
-        stationName(s, kilometers(s.distance)), el('small', {}, excluded(s, fuel)))));
+      showGroup('trip-excluded', rest.length + ' außerhalb der Rangliste', rest, (s) => el('li', {},
+        stationName(s, kilometers(s.distance) + ' Luftlinie'), el('small', {}, excluded(s, fuel))));
     }
-    display(true);
-    if (state.extending) return;
-    if (calculating) schedule(nearest.slice(0, BATCH_SIZE).flatMap((s, i) => [s, list[i]]));
-    else if (!$('compare-link').hidden) schedule();
+    display();
   }
 
-  $('trip-rows').onclick = (event) => {
-    const button = event.target.closest('button');
-    if (!button || button.disabled) return;
-    changePair(1, button.dataset.id);
-    if (matchMedia('(max-width: 920px)').matches) $('comparison').scrollIntoView({ block: 'start' });
-  };
-  $('trip-more').onclick = () => schedule(list);
-  $('trip-sort').value = sort;
-  $('trip-sort').onchange = (event) => {
-    settings.tripSort = sort = event.target.value;
+  function selectLiters(liters) {
+    settings.liters = liters;
     store();
+    showAmount();
     display();
-  };
-  $('quantities').replaceChildren(...Array.from({ length: 8 }, (_, i) => {
-    const liters = 10 * (i + 1);
-    return el('button', { type: 'button', 'aria-label': liters + ' Liter', onclick: () => {
-      $('liters').value = liters;
-      $('liters').oninput();
-    } }, liters);
-  }));
-  function restore() {
-    $('liters').value = settings.liters;
+  }
+
+  function showAmount() {
+    const { liters } = settings;
+    $('liters').value = liters;
+    $('liters').setAttribute('aria-valuetext', liters + ' Liter');
+    $('liters').style.setProperty('--pos', (liters - MIN_LITERS) / (MAX_LITERS - MIN_LITERS) * 100 + '%');
+    $('amount').textContent = liters + ' l';
+    for (const tick of $('quantities').children) tick.setAttribute('aria-pressed', Number(tick.value) === liters);
+  }
+
+  function restoreConsumption() {
     $('consumption').value = settings.consumption.toFixed(1).replace('.', ',');
     $('consumption').removeAttribute('aria-invalid');
     $('trip-invalid').hidden = true;
   }
-  restore();
-  $('liters').oninput = () => {
-    settings.liters = $('liters').valueAsNumber;
-    store();
+
+  $('trip-all').onclick = () => {
+    showAll = !showAll;
     display();
   };
+  $('trip-ranges').ontoggle = display;
+  for (let n = MIN_LITERS; n <= MAX_LITERS; n += 5) {
+    $('quantities').append(el('button', { type: 'button', value: n, 'aria-label': n + ' Liter', onclick: () => selectLiters(n) }, n));
+  }
+  showAmount();
+  restoreConsumption();
+  $('liters').oninput = () => selectLiters($('liters').valueAsNumber);
   $('consumption').oninput = () => {
     const input = $('consumption');
     const value = Number(input.value.replace(',', '.'));
@@ -311,14 +300,13 @@ export function createComparison({ settings, store, load }) {
     store();
     display();
   };
-  $('consumption').onblur = restore;
+  $('consumption').onblur = restoreConsumption;
   $('trip-reset').onclick = () => {
     Object.assign(settings, DEFAULT_TRIP);
     store();
-    restore();
-    resetPair();
-    display(true);
-    schedule();
+    showAmount();
+    restoreConsumption();
+    display();
   };
-  return { show, resetPair };
+  return { show };
 }

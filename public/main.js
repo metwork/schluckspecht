@@ -830,7 +830,6 @@ document.addEventListener('click', (event) => {
   if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (link.id === 'compare-link') {
-    comparison.resetPair();
     scroll.compare = 0;
   }
   navigate(link.href);

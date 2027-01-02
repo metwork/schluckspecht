@@ -30,6 +30,10 @@
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
     <symbol id="i-route" viewBox="0 0 24 24"><path d="M20.500 3.500 3.500 10.500l7 3 3 7z"/></symbol>
     <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM9.5 20h5M11 23h2M12 17v-6l-2-2m2 2 2-2"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><circle cx="5" cy="18" r="3"/><circle cx="19" cy="6" r="3"/><path d="M8 18h10a3 3 0 0 0 0-6H6a3 3 0 0 1 0-6h10"/></symbol>
+    <symbol id="i-pump" viewBox="0 0 24 24"><path d="M2 21h14M4 20V4q0-1 1-1h7q1 0 1 1v16M4 10h9m0 3h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V8l-4-4m1 2v3q0 1 1 1h2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12 3 3 6-6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21c-4.500-4.800-7-8.200-7-11.500a7 7 0 0 1 14 0c0 3.300-2.500 6.700-7 11.500zM14.500 9.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 1 1 5 0"/></symbol>
   </svg>
 
@@ -101,59 +105,61 @@
         <div id="hero-advice" aria-live="polite"></div>
         <a id="compare-link" href="/compare" data-route hidden>
           <svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg>
-          <span><strong>Lohnt sich der Umweg?</strong><small id="compare-hint"></small></span>
-          <span class="compare-action">Vergleichen <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>
+          <span><strong>Wo tankst du am günstigsten?</strong><small id="compare-hint"></small></span>
+          <span class="compare-action">Rangliste <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></span>
         </a>
       </section>
 
       <section id="comparison" aria-labelledby="compare-title" hidden>
         <div class="trip-left">
           <div class="card trip-card">
-            <div class="trip-hero">
+            <div class="trip-hero" aria-live="polite" aria-atomic="true">
               <svg class="bird" viewBox="100 40 412 472" preserveAspectRatio="xMaxYMax meet" aria-hidden="true"><use href="/icon.svg#bird"/></svg>
-              <h2 id="compare-title">Lohnt sich der Umweg?</h2>
-              <div id="trip-result" aria-live="polite" aria-atomic="true"></div>
+              <h2 id="compare-title">Clever tanken</h2>
+              <div id="trip-result"></div>
             </div>
+            <div id="trip-bills" hidden></div>
             <div class="trip-body">
               <div class="trip-controls">
                 <label for="liters">Wie viel tankst du?</label>
                 <output for="liters" id="amount"></output>
               </div>
-              <input type="range" min="10" max="80" step="1" id="liters" aria-describedby="threshold">
+              <input type="range" min="10" max="60" step="1" id="liters">
               <div id="quantities" aria-label="Tankmenge in Litern" role="group"></div>
               <div class="trip-controls">
                 <label for="consumption">Verbrauch</label>
                 <span class="consumption"><input id="consumption" type="text" inputmode="decimal" maxlength="4" required aria-label="Verbrauch in Litern pro 100 Kilometer" aria-describedby="trip-invalid"> l/100 km</span>
               </div>
               <p id="trip-invalid" hidden>Gib 1 bis 40 l/100 km mit höchstens einer Nachkommastelle ein.</p>
-              <p id="threshold"></p>
-              <table class="trip-table" aria-label="Kosten der beiden Tankstellen">
-                <thead><tr><th>Tankstelle</th><th id="choice-a"></th><th id="choice-b"></th></tr></thead>
-                <tbody id="trip-bills"></tbody>
-              </table>
-              <div id="trip-error" role="status" hidden></div>
             </div>
-            <details class="trip-math">
-              <summary>So rechnen wir <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
-              <p id="trip-formula"></p>
-              <button type="button" class="ghost" id="trip-reset">Rechner zurücksetzen</button>
-            </details>
           </div>
+          <div id="trip-error" role="status" hidden></div>
+          <button type="button" class="card" id="trip-alternative" aria-controls="trip-rows" hidden></button>
+          <details id="trip-ranges">
+            <summary><svg class="icon" aria-hidden="true"><use href="#i-bulb"/></svg>Platz 1 nach Tankmenge <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <div id="trip-periods"></div>
+            <p id="trip-period-note"></p>
+          </details>
+          <details class="trip-math">
+            <summary><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>So rechnen wir <svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+            <p id="trip-formula"></p>
+            <button type="button" class="ghost" id="trip-reset">Rechner zurücksetzen</button>
+          </details>
           <p class="trip-source">Fahrstrecken mit <a href="https://project-osrm.org/" target="_blank" rel="noopener">OSRM</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL) · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Kartenfehler melden</a></p>
         </div>
         <div class="card trip-list">
           <div class="card-head">
-            <h2 id="trip-count"></h2>
-            <select id="trip-sort" aria-label="Tankstellen sortieren">
-              <option value="total">Gesamtpreis</option>
-              <option value="price">Literpreis</option>
-              <option value="distance">Entfernung</option>
-            </select>
+            <h2>Nach Gesamtkosten</h2>
+            <span id="trip-count" role="status"></span>
           </div>
           <p id="trip-note"></p>
-          <button type="button" id="trip-more" class="ghost" hidden>Weitere Strecken berechnen</button>
-          <div class="trip-line trip-head"><span>Tankstelle</span><span>€/l</span><span>Mit Fahrt</span></div>
+          <div class="trip-line trip-head"><span>#</span><span>Tankstelle · Hin- und Rückweg</span><span>€/l</span><span>Gesamt</span></div>
           <ol id="trip-rows"></ol>
+          <button type="button" id="trip-all" aria-controls="trip-rows" hidden></button>
+          <details id="trip-missing" hidden>
+            <summary></summary>
+            <ul></ul>
+          </details>
           <details id="trip-excluded" hidden>
             <summary></summary>
             <ul></ul>

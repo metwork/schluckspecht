@@ -8,7 +8,7 @@ function badge(s) {
   return el('span', { class: 'country', title: country === 'AT' ? 'Österreich' : 'Deutschland' }, country);
 }
 
-const routeLink = (s) =>
+export const routeLink = (s) =>
   el(
     'a',
     {
