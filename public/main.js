@@ -73,6 +73,7 @@ let placeId = 0;
 let waiting = settings.followLocation;
 // Accuracy belongs to the current fix only. Never restore it with a saved location.
 let lastFix = null;
+let gpsAddress = null;
 let startMap;
 // The map highlights the cheapest station until the user picks one.
 let selected = null;
@@ -134,6 +135,25 @@ function renderFilters() {
   $('warning').hidden = !result?.warning;
 }
 
+// Keep the GPS mode and routing coordinates independent of the displayed address.
+function showAddress() {
+  if (!lastFix || !gpsAddress?.street || view === 'favorites') return;
+  const { street, houseNumber } = gpsAddress;
+  const precise = lastFix.accuracy != null && lastFix.accuracy <= POOR_ACCURACY;
+  const label = $('title').querySelector('span');
+  label.className = 'gps-address';
+  label.textContent = precise && houseNumber ? street + ' ' + houseNumber : street;
+}
+
+async function lookupAddress(place) {
+  const point = { lat: +place.lat.toFixed(5), lng: +place.lng.toFixed(5) };
+  const result = await api('address', {}, 'POST', point).catch(() => null);
+  // A slow lookup may finish after another position, a pinned start or a manual search.
+  if (place !== settings.place || !lastFix) return;
+  gpsAddress = result;
+  showAddress();
+}
+
 function renderHead(result) {
   const saved = savedPlace();
   const place = settings.followLocation ? settings.place : saved ?? settings.place;
@@ -143,6 +163,7 @@ function renderHead(result) {
       ? 'Favoriten'
       : el('a', { href: '/search', 'data-route': '', 'aria-haspopup': 'dialog' }, el('span', {}, name), icon('down')),
   );
+  showAddress();
   $('save-place').hidden = waiting || view === 'favorites';
   $('save-place').classList.toggle('saved', Boolean(saved));
   $('save-place').title = saved ? 'Gemerkter Ort' : 'Ort merken';
@@ -735,6 +756,7 @@ function searchAgain() {
 
 function changePlace(place, followLocation = false) {
   stopLocating();
+  gpsAddress = null;
   if (!followLocation) lastFix = null;
   listFilters = null;
   country = '';
@@ -782,6 +804,7 @@ function stopLocating() {
 function stayPut() {
   stopLocating();
   lastFix = null;
+  gpsAddress = null;
   if (settings.place.name === HERE) settings.place = { ...settings.place, name: LAST_SEEN };
   render();
   refresh();
@@ -810,6 +833,7 @@ async function follow(asked) {
     renderHead(data[source()]);
     refresh();
   }
+  if (!gpsAddress) lookupAddress(settings.place);
 }
 
 // In GPS mode, refresh the device location along with prices.

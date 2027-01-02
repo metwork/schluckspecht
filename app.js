@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { createAustriaSearch } from './austria-search.js';
 import { createCache } from './cache.js';
@@ -16,7 +17,7 @@ import { coordinates, createRouter, readTable } from './routing.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
 const TANKERKOENIG = 'https://creativecommons.tankerkoenig.de/json';
-const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const NOMINATIM = 'https://nominatim.openstreetmap.org';
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 const STATION_ID = /^[\w-]{1,40}$/;
@@ -67,6 +68,21 @@ function numberParam(params, name, min, max) {
     throw new HttpError(400, `Ungültiger Wert für "${name}".`);
   }
   return value;
+}
+
+async function readJson(req) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new HttpError(415, 'JSON erwartet.');
+  let body = '';
+  req.setEncoding('utf8');
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 2048) throw new HttpError(413, 'Die Anfrage ist zu groß.');
+  }
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new HttpError(400, 'Ungültiges JSON.');
+  }
 }
 
 // Depending on the endpoint, missing prices arrive as null or false.
@@ -120,16 +136,10 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
   });
 
   async function distances(params, req) {
-    if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw new HttpError(415, 'JSON erwartet.');
-    let body = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req) {
-      body += chunk;
-      if (body.length > 2048) throw new HttpError(413, 'Zu viele Ziele.');
-    }
+    const body = await readJson(req);
     let key;
     try {
-      key = coordinates(JSON.parse(body));
+      key = coordinates(body);
     } catch {
       throw new HttpError(400, 'Ungültige Streckenabfrage.');
     }
@@ -338,16 +348,47 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     return {};
   }
 
+  // Forward and reverse lookups share Nominatim's one-request-per-second budget.
+  let nextLookup = 0;
+  async function geocode(endpoint, params) {
+    const start = now();
+    const wait = Math.max(0, nextLookup - start);
+    if (wait > 2000 || !placeLimit()) throw new HttpError(503, 'Die Ortssuche ist ausgelastet. Bitte später erneut versuchen.');
+    nextLookup = start + wait + 1000;
+    if (wait) await delay(wait);
+    const query = new URLSearchParams({ ...params, format: 'jsonv2', 'accept-language': 'de' });
+    return getJson(`${NOMINATIM}/${endpoint}?${query}`, 'Die Ortssuche');
+  }
+
   async function places(params) {
     const q = (params.get('q') ?? '').trim();
     if (q.length < 2 || q.length > 100) throw new HttpError(400, 'Bitte einen Ort oder eine Postleitzahl eingeben.');
-    const query = new URLSearchParams({ q, format: 'jsonv2', countrycodes: 'de,at', limit: '5', 'accept-language': 'de' });
-    const result = await placeCache(q.toLowerCase(), async () => {
-      const data = await getJson(`${NOMINATIM}?${query}`, 'Die Ortssuche', placeLimit);
+    const result = await placeCache('search:' + q.toLowerCase(), async () => {
+      const data = await geocode('search', { q, countrycodes: 'de,at', limit: '5' });
       // Keep Austria in the display name to distinguish places with the same name.
       return data.map((p) => ({ name: p.display_name.replace(/, Deutschland$/, ''), lat: Number(p.lat), lng: Number(p.lon) }));
     });
     return { places: result.value };
+  }
+
+  async function address(params, req) {
+    const { lat, lng } = await readJson(req) ?? {};
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 45 || lat > 56 || lng < 5 || lng > 18) {
+      throw new HttpError(400, 'Ungültiger Standort.');
+    }
+    const point = { lat: lat.toFixed(5), lon: lng.toFixed(5) };
+    const result = await placeCache(`reverse:${point.lat}:${point.lon}`, async () => {
+      const data = await geocode('reverse', { ...point, zoom: '18', layer: 'address', addressdetails: '1' });
+      const fields = data.address ?? {};
+      const street = [fields.road, fields.square, fields.pedestrian, fields.street, fields.footway, fields.path]
+        .find((s) => typeof s === 'string' && s.trim())?.trim();
+      if (!street) return { street: '', houseNumber: '' };
+      // The service returns a nearby mapped object. Avoid attributing a distant building to the user.
+      const distance = distanceKm({ lat, lng }, { lat: Number(data.lat), lng: Number(data.lon) });
+      const houseNumber = distance <= 0.05 && typeof fields.house_number === 'string' ? fields.house_number.trim() : '';
+      return { street, houseNumber };
+    });
+    return result.value;
   }
 
   const routes = {
@@ -357,6 +398,7 @@ export function createApp({ apiKey = '', fetch = globalThis.fetch, now = Date.no
     'GET /api/history': history,
     'GET /api/hours': hours,
     'GET /api/places': places,
+    'POST /api/address': address,
     'POST /api/distances': distances,
     'POST /api/watch': watch,
     'DELETE /api/watch': unwatch,

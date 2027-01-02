@@ -13,8 +13,8 @@ async function start(t, options) {
   const server = createApp(options);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  return async (path, method, headers) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers });
+  return async (path, method, headers, body) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method, headers, body });
     const text = await response.text();
     return { status: response.status, headers: response.headers, text, json: () => JSON.parse(text) };
   };
@@ -242,6 +242,79 @@ test('Ortssuche liefert Name und Koordinaten', async (t) => {
   const api = upstream(() => Response.json([{ display_name: 'Fürth, Bayern, Deutschland', lat: '49.47', lon: '10.99' }]));
   const get = await start(t, { fetch: api.fetch });
   assert.deepEqual((await get('/api/places?q=F%C3%BCrth')).json().places, [{ name: 'Fürth, Bayern', lat: 49.47, lng: 10.99 }]);
+});
+
+const addressAt = (send, point) => send('/api/address', 'POST', { 'Content-Type': 'application/json' }, JSON.stringify(point));
+
+test('die Standortadresse enthält nur Straße und Hausnummer und wird für gleiche Koordinaten wiederverwendet', async (t) => {
+  const api = upstream(() => Response.json({
+    lat: '49.45125', lon: '11.07678', display_name: 'Ungekürzte Adresse',
+    address: { road: 'Beispielstraße', house_number: '12a', city: 'Nürnberg', postcode: '90402' },
+  }));
+  const send = await start(t, { apiKey: KEY, fetch: api.fetch });
+  const point = { lat: 49.451234, lng: 11.076789, name: 'Privat', accuracy: 9 };
+  const result = await Promise.all([addressAt(send, point), addressAt(send, point)]);
+  result.push(await addressAt(send, { ...point, lat: 49.451231 }));
+  for (const response of result) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(response.json(), { street: 'Beispielstraße', houseNumber: '12a' });
+  }
+  assert.equal(api.calls.length, 1);
+  const [url] = api.calls;
+  assert.equal(url.origin + url.pathname, 'https://nominatim.openstreetmap.org/reverse');
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    lat: '49.45123', lon: '11.07679', zoom: '18', layer: 'address', addressdetails: '1', format: 'jsonv2', 'accept-language': 'de',
+  });
+});
+
+test('Plätze, Fußgängerzonen und fehlende oder entfernte Hausnummern werden unterschieden', async (t) => {
+  let time = 0;
+  const answers = [
+    { lat: '52.5162699', lon: '13.3777034', address: { square: 'Pariser Platz', house_number: '1' } },
+    { address: { pedestrian: 'Hauptstraße' } },
+    { lat: '52.528', lon: '13.378', address: { road: 'Hauptstraße', house_number: '13' } },
+    { address: { city: 'Berlin', house_number: '3' } },
+    { error: 'Unable to geocode' },
+  ];
+  const api = upstream(() => Response.json(answers.shift()));
+  const send = await start(t, { now: () => time, fetch: api.fetch });
+  for (const [street, houseNumber] of [['Pariser Platz', '1'], ['Hauptstraße', ''], ['Hauptstraße', ''], ['', ''], ['', '']]) {
+    const response = await addressAt(send, { lat: 52.51627, lng: 13.3777 + time / 1e6 });
+    assert.deepEqual(response.json(), { street, houseNumber });
+    time += 1500;
+  }
+});
+
+test('ungültige GPS-Koordinaten und Anfrageformate erreichen die Ortssuche nicht', async (t) => {
+  const api = upstream(() => Response.json({}));
+  const send = await start(t, { fetch: api.fetch });
+  for (const point of [null, {}, { lat: 49, lng: '11' }, { lat: 100, lng: 11 }, { lat: 49, lng: null }]) {
+    assert.equal((await addressAt(send, point)).status, 400);
+  }
+  assert.equal((await send('/api/address', 'POST')).status, 415);
+  assert.equal((await addressAt(send, 'x'.repeat(2048))).status, 413);
+  assert.equal(api.calls.length, 0);
+});
+
+test('Adresse und Ortssuche teilen sich das Anfragelimit, Fehler lassen sich erneut versuchen', async (t) => {
+  let time = 0;
+  const api = upstream((url, n) => {
+    if (n === 1) return new Response('', { status: 429 });
+    return Response.json(url.pathname === '/search' ? [] : { address: { road: 'Kaiserstraße' } });
+  });
+  const send = await start(t, { now: () => time, fetch: api.fetch });
+  const point = { lat: 49.45123, lng: 11.07679 };
+  assert.equal((await addressAt(send, point)).status, 503);
+  time += 1000;
+  assert.equal((await addressAt(send, point)).json().street, 'Kaiserstraße');
+  for (let i = 0; i < 28; i++) {
+    time += 1000;
+    assert.equal((await send('/api/places?q=Stadt' + i)).status, 200);
+  }
+  assert.equal((await addressAt(send, { ...point, lat: 49.45 })).status, 503);
+  assert.equal((await addressAt(send, point)).status, 200);
+  assert.equal(api.calls.length, 30);
 });
 
 test('mehr als 30 Abfragen in fünf Minuten gehen nicht hinaus', async (t) => {
